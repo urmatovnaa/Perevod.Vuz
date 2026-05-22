@@ -9,8 +9,6 @@ venv/
 .venv
 
 # Django
-**/migrations/*.py
-!**/migrations/__init__.py
 *.log
 db.sqlite3
 db.sqlite3-journal
