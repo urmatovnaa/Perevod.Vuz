@@ -70,6 +70,31 @@ Perevod/
 
 Скопируйте `.env.example` в `.env` и измените значения под своё окружение.
 
+## API и фронтенд
+
+После запуска сервера:
+
+| URL | Назначение |
+|-----|------------|
+| http://127.0.0.1:8000/api/docs/ | Swagger UI |
+| http://127.0.0.1:8000/api/schema/ | OpenAPI-схема (JSON) |
+| http://127.0.0.1:8000/api/auth/token/ | JWT: логин (POST username + password) |
+| http://127.0.0.1:8000/api/auth/token/refresh/ | Обновление access-токена |
+
+### Установленные пакеты
+
+| Пакет | Зачем |
+|-------|--------|
+| `djangorestframework` | REST API |
+| `drf-spectacular` | Swagger / OpenAPI |
+| `django-cors-headers` | Запросы с фронта (React, Vite) |
+| `djangorestframework-simplejwt` | JWT-авторизация |
+| `django-filter` | Фильтрация в API |
+| `psycopg2-binary` | PostgreSQL (когда понадобится) |
+| `django-extensions` | Удобства для разработки |
+
+CORS-оригины настраиваются в `.env` (`CORS_ALLOWED_ORIGINS`).
+
 ## Полезные команды
 
 ```powershell
