@@ -1,7 +1,9 @@
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from apps.users.managers import UserManager
+from apps.users.validators import validate_user_role_profiles
 
 
 class User(AbstractUser):
@@ -34,6 +36,10 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return self.full_name or self.username
+
+    def clean(self):
+        super().clean()
+        validate_user_role_profiles(self)
 
     @property
     def is_voter(self) -> bool:
