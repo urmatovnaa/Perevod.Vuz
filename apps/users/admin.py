@@ -2,6 +2,8 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from apps.users.models import (
+    Administrator,
+    AdminProfile,
     CommissionMember,
     CommissionMemberProfile,
     Role,
@@ -23,6 +25,14 @@ class CommissionMemberProfileInline(admin.StackedInline):
     can_delete = False
     extra = 0
     fk_name = 'user'
+
+
+class AdminProfileInline(admin.StackedInline):
+    model = AdminProfile
+    can_delete = False
+    extra = 0
+    fk_name = 'user'
+    readonly_fields = ('password_changed_at', 'failed_login_attempts', 'locked_until')
 
 
 @admin.register(Role)
@@ -80,3 +90,11 @@ class CommissionMemberAdmin(UserAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('role', 'commission_profile')
+
+
+@admin.register(Administrator)
+class AdministratorAdmin(UserAdmin):
+    inlines = (AdminProfileInline,)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('role', 'admin_profile')

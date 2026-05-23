@@ -47,6 +47,12 @@ class User(AbstractUser):
 
         return self.role.code == Role.Code.COMMISSION_MEMBER
 
+    @property
+    def is_admin(self) -> bool:
+        from apps.users.models.role import Role
+
+        return self.role.code == Role.Code.ADMIN
+
     def get_voter_profile(self):
         if hasattr(self, 'voter_profile'):
             return self.voter_profile
@@ -55,4 +61,9 @@ class User(AbstractUser):
     def get_commission_profile(self):
         if hasattr(self, 'commission_profile'):
             return self.commission_profile
+        return None
+
+    def get_admin_profile(self):
+        if hasattr(self, 'admin_profile'):
+            return self.admin_profile
         return None

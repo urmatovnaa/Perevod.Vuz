@@ -67,6 +67,15 @@ class UserManager(DjangoUserManager):
         full_name: str = 'Администратор',
         **extra_fields,
     ):
+        """
+        Технический администратор (manage.py createsuperuser).
+
+        User: role=admin, is_staff=True, is_superuser=True.
+        AdminProfile: has_django_superuser_access=True, must_change_password=False.
+
+        Использовать только для первичного развёртывания и break-glass.
+        Штатных операторов создавать через create_admin() без superuser.
+        """
         from apps.users.models.role import Role
 
         extra_fields.setdefault('is_staff', True)
@@ -77,13 +86,81 @@ class UserManager(DjangoUserManager):
         if extra_fields.get('is_superuser') is not True:
             raise ValueError('Суперпользователь должен иметь is_superuser=True.')
 
-        return self.create_user(
+        user = self.create_user(
             username,
             password,
             full_name=full_name,
             role=Role.Code.ADMIN,
             **extra_fields,
         )
+        from apps.users.models.profiles import AdminProfile
+
+        AdminProfile.objects.create(
+            user=user,
+            must_change_password=False,
+            has_django_superuser_access=True,
+        )
+        return user
+
+    @transaction.atomic
+    def create_admin(
+        self,
+        full_name: str,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+        email: str = '',
+        must_change_password: bool = True,
+        grant_superuser_access: bool = False,
+        created_by=None,
+    ) -> tuple:
+        """
+        Штатный администратор системы перевода.
+
+        User:
+          - role=admin, is_staff=True
+          - is_superuser=False (по умолчанию) — нет полного обхода прав Django
+        AdminProfile:
+          - must_change_password: по умолчанию True (временный пароль при создании)
+          - has_django_superuser_access: True только если grant_superuser_access=True
+
+        grant_superuser_access=True — только с явным password= (не автогенерация).
+        Возвращает (user, plain_password) — пароль показать создателю один раз.
+
+        Пример:
+          user, pwd = User.objects.create_admin(
+              'Иванова М.П.',
+              email='m.ivanova@university.local',
+              created_by=request.user,
+          )
+        """
+        from apps.users.models.profiles import AdminProfile
+        from apps.users.models.role import Role
+
+        if grant_superuser_access and not password:
+            raise ValueError(
+                'Для учётной записи с superuser нужен явный надёжный пароль, не автогенерация.',
+            )
+
+        username = username or _generate_username(full_name)
+        plain_password = password or _generate_temporary_password()
+
+        user = self.create_user(
+            username=username,
+            password=plain_password,
+            full_name=full_name,
+            role=Role.Code.ADMIN,
+            email=email,
+            is_staff=True,
+            is_superuser=grant_superuser_access,
+        )
+        AdminProfile.objects.create(
+            user=user,
+            must_change_password=must_change_password,
+            has_django_superuser_access=grant_superuser_access,
+            created_by=created_by,
+        )
+        return user, plain_password
 
     @transaction.atomic
     def create_voter(
