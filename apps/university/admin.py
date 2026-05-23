@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Faculty, Fgos, Potok, Profile, Specialty
+from .models import Faculty, Fgos, Potok, Profile, Specialty, StudyLanguage
 
 
 @admin.register(Faculty)
@@ -23,9 +23,15 @@ class FgosAdmin(admin.ModelAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ('name', 'specialty', 'fgos', 'study_years', 'study_form', 'language')
-    list_filter = ('study_form', 'language', 'fgos')
+    list_display = ('name', 'specialty', 'fgos', 'study_years', 'study_form')
+    list_filter = ('study_form', 'fgos')
     search_fields = ('name',)
+
+
+@admin.register(StudyLanguage)
+class StudyLanguageAdmin(admin.ModelAdmin):
+    list_display = ('profile', 'language')
+    list_filter = ('language',)
 
 
 @admin.register(Potok)

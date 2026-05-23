@@ -47,11 +47,6 @@ class Fgos(models.Model):
 
 
 class Profile(models.Model):
-    class Language(models.TextChoices):
-        RUSSIAN = 'ru', 'Русский'
-        ENGLISH = 'en', 'Английский'
-        OTHER = 'other', 'Другой'
-
     specialty = models.ForeignKey(
         Specialty,
         on_delete=models.CASCADE,
@@ -70,12 +65,6 @@ class Profile(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(10)],
     )
     study_form = models.CharField('форма обучения', max_length=100)
-    language = models.CharField(
-        'язык',
-        max_length=10,
-        choices=Language.choices,
-        default=Language.RUSSIAN,
-    )
 
     class Meta:
         verbose_name = 'профиль'
@@ -83,6 +72,38 @@ class Profile(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class StudyLanguage(models.Model):
+    class Language(models.TextChoices):
+        RUSSIAN = 'ru', 'Русский'
+        ENGLISH = 'en', 'Английский'
+        OTHER = 'other', 'Другой'
+
+    profile = models.ForeignKey(
+        Profile,
+        on_delete=models.CASCADE,
+        related_name='study_languages',
+        verbose_name='профиль',
+    )
+    language = models.CharField(
+        'язык',
+        max_length=10,
+        choices=Language.choices,
+    )
+
+    class Meta:
+        verbose_name = 'язык обучения'
+        verbose_name_plural = 'языки обучения'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['profile', 'language'],
+                name='university_studylanguage_profile_language_unique',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.profile} — {self.get_language_display()}'
 
 
 class Potok(models.Model):
