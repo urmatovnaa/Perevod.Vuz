@@ -44,6 +44,9 @@ ALLOWED_HOSTS = env_list('ALLOWED_HOSTS')
 # Application definition
 
 INSTALLED_APPS = [
+    "unfold",  # Кастомизация админки
+    "unfold.contrib.filters",
+
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -131,7 +134,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = os.getenv('LANGUAGE_CODE', 'en-us')
+LANGUAGE_CODE = os.getenv('LANGUAGE_CODE', 'ru-ru')
 
 TIME_ZONE = os.getenv('TIME_ZONE', 'UTC')
 
@@ -139,6 +142,9 @@ USE_I18N = True
 
 USE_TZ = True
 
+
+
+STATIC_URL = 'static/'
 
 # Django REST Framework
 REST_FRAMEWORK = {
