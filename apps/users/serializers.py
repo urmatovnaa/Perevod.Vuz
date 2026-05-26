@@ -111,14 +111,20 @@ class ProvisionedUserCreateSerializer(serializers.Serializer):
 
 class CompleteRegistrationSerializer(serializers.Serializer):
     """
-    Завершение регистрации после первого входа: пользователь привязывает свой email
-    и задаёт постоянный пароль. Сбрасывает is_temporary_password.
+    Завершение регистрации после первого входа.
+
+    Обязательно: `new_password` — пользователь МЕНЯЕТ временный пароль.
+    Опционально: `email` — пользователь может сразу привязать свой реальный
+    email или сделать это позже через `PATCH /api/users/me/`.
+    После сохранения сбрасывается `is_temporary_password`.
     """
 
-    email = serializers.EmailField()
     new_password = serializers.CharField(write_only=True, min_length=8)
+    email = serializers.EmailField(required=False, allow_blank=True)
 
     def validate_email(self, value):
+        if not value:
+            return value
         normalized = value.strip().lower()
         if normalized.endswith(f'@{TEMPORARY_EMAIL_DOMAIN}'):
             raise serializers.ValidationError(
@@ -136,11 +142,57 @@ class CompleteRegistrationSerializer(serializers.Serializer):
 
     def save(self, **kwargs):
         user = self.context['request'].user
-        user.email = self.validated_data['email']
         user.set_password(self.validated_data['new_password'])
+        update_fields = ['password', 'is_temporary_password']
+        new_email = self.validated_data.get('email')
+        if new_email:
+            user.email = new_email
+            update_fields.append('email')
         user.is_temporary_password = False
-        user.save(update_fields=['email', 'password', 'is_temporary_password'])
+        user.save(update_fields=update_fields)
         return user
+
+
+class MeSerializer(serializers.ModelSerializer):
+    """
+    Профиль текущего пользователя. PATCH — обновить email/имя/фамилию.
+    Email можно поменять только на реальный (не `*@temporary.bfu.ru`).
+    """
+
+    class Meta:
+        model = User
+        fields = (
+            'id',
+            'username',
+            'email',
+            'first_name',
+            'last_name',
+            'role',
+            'faculty_id',
+            'is_temporary_password',
+        )
+        read_only_fields = (
+            'id',
+            'username',
+            'role',
+            'faculty_id',
+            'is_temporary_password',
+        )
+
+    def validate_email(self, value):
+        if not value:
+            return value
+        normalized = value.strip().lower()
+        if normalized.endswith(f'@{TEMPORARY_EMAIL_DOMAIN}'):
+            raise serializers.ValidationError(
+                'Нельзя сохранить временный email как реальный.',
+            )
+        qs = User.objects.filter(email__iexact=normalized).exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                'Этот email уже используется другим пользователем.',
+            )
+        return normalized
 
 
 class ChangePasswordSerializer(serializers.Serializer):

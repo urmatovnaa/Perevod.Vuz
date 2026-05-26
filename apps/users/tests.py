@@ -67,10 +67,10 @@ class AuthApiTests(APITestCase):
             )
         )
 
-    def _login(self, email_or_username, password):
+    def _login(self, login_value, password):
         return self.client.post(
             reverse('token_obtain_pair'),
-            {'email': email_or_username, 'password': password},
+            {'login': login_value, 'password': password},
             format='json',
         )
 
@@ -84,29 +84,90 @@ class AuthApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['is_temporary_password'])
 
-    def test_complete_registration_flow(self):
-        token_response = self._login(self.voter_username, self.voter_password)
-        access = token_response.data['access']
+    def test_temp_password_user_cannot_use_api_until_complete_registration(self):
+        """Voter с временным паролем — 403 на любом защищённом endpoint."""
+        self.client.force_authenticate(user=self.voter)
+        response = self.client.get('/api/users/me/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_complete_registration_password_only_is_enough(self):
+        """Email опционален: только смена пароля тоже валидна."""
+        token = self._login(self.voter_username, self.voter_password).data['access']
         response = self.client.post(
             reverse('complete-registration'),
-            {'email': 'petrov@bfu.ru', 'new_password': 'NewSecurePass1!'},
+            {'new_password': 'NewSecurePass1!'},
             format='json',
-            HTTP_AUTHORIZATION=f'Bearer {access}',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.voter.refresh_from_db()
         self.assertFalse(self.voter.is_temporary_password)
-        self.assertEqual(self.voter.email, 'petrov@bfu.ru')
+        # email остался временным — пользователь может привязать его позже через /me/.
+        self.assertTrue(self.voter.email.endswith(f'@{TEMPORARY_EMAIL_DOMAIN}'))
 
-        relogin = self._login('petrov@bfu.ru', 'NewSecurePass1!')
+        # Логин по username с новым паролем — работает.
+        relogin = self._login(self.voter_username, 'NewSecurePass1!')
         self.assertEqual(relogin.status_code, status.HTTP_200_OK)
         self.assertFalse(relogin.data['is_temporary_password'])
 
-    def test_complete_registration_rejects_temporary_email(self):
-        token_response = self._login(self.voter_username, self.voter_password)
-        access = token_response.data['access']
+    def test_complete_registration_with_email_then_login_by_email(self):
+        """С опциональным email сразу можно входить и по нему, и по username."""
+        token = self._login(self.voter_username, self.voter_password).data['access']
+        response = self.client.post(
+            reverse('complete-registration'),
+            {'email': 'petrov@bfu.ru', 'new_password': 'NewSecurePass1!'},
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.voter.refresh_from_db()
+        self.assertEqual(self.voter.email, 'petrov@bfu.ru')
 
+        by_email = self._login('petrov@bfu.ru', 'NewSecurePass1!')
+        by_username = self._login(self.voter_username, 'NewSecurePass1!')
+        self.assertEqual(by_email.status_code, status.HTTP_200_OK)
+        self.assertEqual(by_username.status_code, status.HTTP_200_OK)
+
+    def test_me_endpoint_lets_user_attach_email_after_registration(self):
+        """После complete-registration email можно добавить через PATCH /api/users/me/."""
+        token = self._login(self.voter_username, self.voter_password).data['access']
+        self.client.post(
+            reverse('complete-registration'),
+            {'new_password': 'NewSecurePass1!'},
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+        new_token = self._login(self.voter_username, 'NewSecurePass1!').data['access']
+
+        response = self.client.patch(
+            '/api/users/me/',
+            {'email': 'petrov.later@bfu.ru'},
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {new_token}',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'petrov.later@bfu.ru')
+
+        by_email = self._login('petrov.later@bfu.ru', 'NewSecurePass1!')
+        by_username = self._login(self.voter_username, 'NewSecurePass1!')
+        self.assertEqual(by_email.status_code, status.HTTP_200_OK)
+        self.assertEqual(by_username.status_code, status.HTTP_200_OK)
+
+    def test_complete_registration_blocked_after_first_login(self):
+        """Уже зарегистрированный пользователь не может использовать complete-registration."""
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(
+            reverse('complete-registration'),
+            {'email': 'hacker@bfu.ru', 'new_password': 'Pwned123!'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.email, 'admin@bfu.ru')
+        self.assertTrue(self.admin.check_password('AdminPass123!'))
+
+    def test_complete_registration_rejects_temporary_email(self):
+        token = self._login(self.voter_username, self.voter_password).data['access']
         response = self.client.post(
             reverse('complete-registration'),
             {
@@ -114,7 +175,7 @@ class AuthApiTests(APITestCase):
                 'new_password': 'NewSecurePass1!',
             },
             format='json',
-            HTTP_AUTHORIZATION=f'Bearer {access}',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 

@@ -9,13 +9,26 @@ from apps.users.models import User
 class UserCreationForm(forms.ModelForm):
     """
     Форма приглашения сотрудника Мастермайндом.
+
     Поля паролей и username скрыты — система их сгенерирует сама
     при сохранении (см. UserAdmin.save_model).
+
+    Из choices роли намеренно убран ADMIN: суперпользователи создаются
+    отдельно (CLI `createsuperuser` или `POST /api/users/admins/`)
+    с явно введёнными email и паролем — это другой UX-флоу.
     """
 
     class Meta:
         model = User
         fields = ('first_name', 'last_name', 'role', 'faculty_id')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['role'].choices = [
+            (value, label)
+            for value, label in self.fields['role'].choices
+            if value and value != User.Role.ADMIN
+        ]
 
     def save(self, commit=True):
         # Объект НЕ сохраняем здесь — фактическое создание делает
@@ -25,7 +38,15 @@ class UserCreationForm(forms.ModelForm):
 
 
 class UserChangeForm(forms.ModelForm):
-    """Простая форма редактирования (без password — он меняется в встроенном change-password)."""
+    """
+    Форма редактирования существующего пользователя.
+
+    `is_temporary_password` намеренно не входит в редактируемые поля:
+    флаг должен сбрасываться только через `/api/users/complete-registration/`,
+    когда пользователь реально привязал свой email и задал постоянный пароль.
+    Если бы Мастермайнд снял галочку вручную, пользователь застрял бы с
+    техническим email вида `*@temporary.bfu.ru`, но без принудительной смены.
+    """
 
     class Meta:
         model = User
@@ -39,7 +60,6 @@ class UserChangeForm(forms.ModelForm):
             'is_active',
             'is_staff',
             'is_superuser',
-            'is_temporary_password',
             'groups',
             'user_permissions',
         )
@@ -64,6 +84,9 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     list_filter = ('role', 'is_temporary_password', 'is_staff', 'is_active')
     search_fields = ('username', 'email', 'first_name', 'last_name')
     ordering = ('username',)
+    # Флаг показываем, но менять руками нельзя — снимается только при
+    # complete-registration.
+    readonly_fields = ('is_temporary_password', 'last_login', 'date_joined')
 
     fieldsets = (
         (None, {'fields': ('username', 'email', 'password')}),

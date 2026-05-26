@@ -11,6 +11,8 @@ router = DefaultRouter()
 router.register('users', UserViewSet, basename='user')
 
 urlpatterns = [
+    # ВАЖНО: явные пути ДОЛЖНЫ идти выше include(router.urls), иначе DRF-роутер
+    # перехватит /users/complete-registration/ как /users/<pk>/ и отдаст 404/405.
     path(
         'users/complete-registration/',
         CompleteRegistrationView.as_view(),

@@ -89,6 +89,9 @@ class UserManager(BaseUserManager):
         """
         from apps.users.models import User
 
+        # Все значения должны существовать в User.Role.choices, иначе БД
+        # выбросит ошибку валидации при сохранении строки. Если добавляешь
+        # сюда новую роль — добавь её и в User.Role.
         allowed_roles = {
             User.Role.COMMISSION_MEMBER,
             User.Role.VOTER,
