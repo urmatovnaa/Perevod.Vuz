@@ -8,9 +8,9 @@ from .models import (
     Student,
     StudentCitizenship,
     StudentHistory,
-    StudentLanguage,
     Transfer,
     University,
+    TransferStudyForm,
 )
 
 
@@ -18,12 +18,6 @@ from .models import (
 class StudentAdmin(ModelAdmin):
     list_display = ('last_name', 'first_name', 'patronymic', 'snils')
     search_fields = ('last_name', 'first_name', 'patronymic', 'snils')
-
-
-@admin.register(StudentLanguage)
-class StudentLanguageAdmin(ModelAdmin):
-    list_display = ('student', 'language')
-    list_filter = ('language',)
 
 
 @admin.register(Citizenship)
@@ -43,9 +37,9 @@ class EventTypeAdmin(ModelAdmin):
 
 
 @admin.register(StudentHistory)
-class StudentHistoryAdmin(ModelAdmin):
-    list_display = ('student', 'event_type', 'date')
-    list_filter = ('event_type', 'date')
+class StudentHistoryAdmin(admin.ModelAdmin):
+    list_display = ('student', 'event_type', 'date', 'status_reason')
+    list_filter = ('event_type', 'date', 'status_reason')
     search_fields = ('student__last_name', 'student__first_name', 'document', 'reason')
     date_hierarchy = 'date'
 
@@ -56,7 +50,14 @@ class UniversityAdmin(ModelAdmin):
 
 
 @admin.register(Transfer)
-class TransferAdmin(ModelAdmin):
-    list_display = ('student', 'university', 'specialty', 'profile', 'study_form')
-    list_filter = ('university', 'study_form')
+class TransferAdmin(admin.ModelAdmin):
+    list_display = ('student', 'university', 'specialty', 'profile')
+    list_filter = ('university',)
     search_fields = ('student__last_name', 'student__first_name', 'profile')
+    
+
+@admin.register(TransferStudyForm)
+class TransferStudyFormAdmin(admin.ModelAdmin):
+    list_display = ('transfer', 'study_form')
+    list_filter = ('transfer', 'study_form')
+    search_fields = ('transfer__student__last_name', 'study_form__name')

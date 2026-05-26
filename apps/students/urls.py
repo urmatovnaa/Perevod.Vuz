@@ -5,20 +5,22 @@ from .views import (
     EventTypeViewSet,
     StudentCitizenshipViewSet,
     StudentHistoryViewSet,
-    StudentLanguageViewSet,
     StudentViewSet,
     TransferViewSet,
     UniversityViewSet,
+    StudyFormViewSet,
+    TransferStudyFormViewSet,
 )
 
 router = DefaultRouter()
 router.register('students', StudentViewSet)
-router.register('student-languages', StudentLanguageViewSet)
 router.register('citizenships', CitizenshipViewSet)
 router.register('student-citizenships', StudentCitizenshipViewSet)
 router.register('event-types', EventTypeViewSet)
 router.register('student-history', StudentHistoryViewSet)
 router.register('universities', UniversityViewSet)
 router.register('transfers', TransferViewSet)
+router.register('transfer-study-forms', TransferStudyFormViewSet)
+router.register('study-forms', StudyFormViewSet)
 
 urlpatterns = router.urls
