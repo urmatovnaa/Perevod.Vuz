@@ -47,11 +47,21 @@ class CompleteRegistrationView(APIView):
     """
     Эндпоинт первого входа: пользователь привязывает реальный email
     и задаёт постоянный пароль. Возвращает свежий JWT.
+
+    Доступен только пользователю с is_temporary_password=True — иначе
+    через этот эндпоинт можно было бы сменить email/пароль без проверки
+    старого пароля (обход ChangePasswordSerializer).
     """
 
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        if not request.user.is_temporary_password:
+            return Response(
+                {'detail': 'Вы уже завершили регистрацию. Доступ запрещён.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = CompleteRegistrationSerializer(
             data=request.data,
             context={'request': request},

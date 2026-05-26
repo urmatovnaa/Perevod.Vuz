@@ -103,6 +103,20 @@ class AuthApiTests(APITestCase):
         self.assertEqual(relogin.status_code, status.HTTP_200_OK)
         self.assertFalse(relogin.data['is_temporary_password'])
 
+    def test_complete_registration_blocked_after_first_login(self):
+        """Пользователь с постоянным паролем не может перезаписать email/пароль
+        через complete-registration."""
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(
+            reverse('complete-registration'),
+            {'email': 'hacker@bfu.ru', 'new_password': 'Pwned123!'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.email, 'admin@bfu.ru')
+        self.assertTrue(self.admin.check_password('AdminPass123!'))
+
     def test_complete_registration_rejects_temporary_email(self):
         token_response = self._login(self.voter_username, self.voter_password)
         access = token_response.data['access']
