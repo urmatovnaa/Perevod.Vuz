@@ -1,11 +1,27 @@
+from django.core.exceptions import ValidationError
 from django.db import models
+from multiselectfield import MultiSelectField
+from apps.university.models import StudyForm
 
 
 class Student(models.Model):
+    class Language(models.TextChoices):
+        RUSSIAN = 'ru', 'Русский'
+        ENGLISH = 'en', 'Английский'
+        DEUTCH = 'de', 'Немецкий'
+        OTHER = 'other', 'Другой'
+        
     last_name = models.CharField('фамилия', max_length=255)
     first_name = models.CharField('имя', max_length=255)
     patronymic = models.CharField('отчество', max_length=255, blank=True)
     snils = models.CharField('СНИЛС', max_length=255, unique=True)
+
+    languages = MultiSelectField(
+        'Языки владения',
+        choices=Language.choices,
+        max_length=20,
+        default=['ru']
+    )
 
     class Meta:
         verbose_name = 'студент'
@@ -16,38 +32,6 @@ class Student(models.Model):
         if self.patronymic:
             parts.append(self.patronymic)
         return ' '.join(parts)
-
-
-class StudentLanguage(models.Model):
-    class Language(models.TextChoices):
-        RUSSIAN = 'ru', 'Русский'
-        ENGLISH = 'en', 'Английский'
-        OTHER = 'other', 'Другой'
-
-    student = models.ForeignKey(
-        Student,
-        on_delete=models.CASCADE,
-        related_name='languages',
-        verbose_name='студент',
-    )
-    language = models.CharField(
-        'язык',
-        max_length=10,
-        choices=Language.choices,
-    )
-
-    class Meta:
-        verbose_name = 'язык студента'
-        verbose_name_plural = 'языки студента'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['student', 'language'],
-                name='students_studentlanguage_student_language_unique',
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f'{self.student} — {self.get_language_display()}'
 
 
 class Citizenship(models.Model):
@@ -116,6 +100,7 @@ class StudentHistory(models.Model):
     document = models.TextField('документ', blank=True)
     date = models.DateField('дата')
     reason = models.TextField('причина', blank=True)
+    status_reason = models.BooleanField('статус причины', default=False)
 
     class Meta:
         verbose_name = 'история студента'
@@ -157,7 +142,6 @@ class Transfer(models.Model):
         verbose_name='специальность',
     )
     profile = models.CharField('профиль', max_length=255)
-    study_form = models.CharField('форма обучения', max_length=255)
 
     class Meta:
         verbose_name = 'перевод'
@@ -165,3 +149,31 @@ class Transfer(models.Model):
 
     def __str__(self) -> str:
         return f'{self.student} → {self.university}'
+
+
+class TransferStudyForm(models.Model):
+    transfer = models.ForeignKey(
+        Transfer,
+        on_delete=models.CASCADE,
+        related_name='transfer_study_forms',
+        verbose_name='перевод',
+    )
+    study_form = models.ForeignKey(
+        StudyForm,
+        on_delete=models.CASCADE,
+        related_name='transfer_study_forms',
+        verbose_name='форма обучения',
+    )
+
+    class Meta:
+        verbose_name = 'форма обучения перевода'
+        verbose_name_plural = 'формы обучения перевода'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['transfer', 'study_form'],
+                name='students_transfer_study_form_unique',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.transfer} - {self.study_form}'

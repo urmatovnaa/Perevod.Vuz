@@ -1,4 +1,6 @@
 from rest_framework import viewsets
+from apps.university.models import StudyForm
+from apps.university.serializers import StudyFormSerializer
 
 from .models import (
     Citizenship,
@@ -6,30 +8,30 @@ from .models import (
     Student,
     StudentCitizenship,
     StudentHistory,
-    StudentLanguage,
     Transfer,
     University,
+    TransferStudyForm,
 )
 from .serializers import (
     CitizenshipSerializer,
     EventTypeSerializer,
     StudentCitizenshipSerializer,
     StudentHistorySerializer,
-    StudentLanguageSerializer,
     StudentSerializer,
     TransferSerializer,
     UniversitySerializer,
+    TransferStudyFormSerializer,
 )
 
+
+class StudyFormViewSet(viewsets.ModelViewSet):
+    queryset = StudyForm.objects.all()
+    serializer_class = StudyFormSerializer
+    
 
 class StudentViewSet(viewsets.ModelViewSet):
     queryset = Student.objects.all()
     serializer_class = StudentSerializer
-
-
-class StudentLanguageViewSet(viewsets.ModelViewSet):
-    queryset = StudentLanguage.objects.all()
-    serializer_class = StudentLanguageSerializer
 
 
 class CitizenshipViewSet(viewsets.ModelViewSet):
@@ -60,3 +62,8 @@ class UniversityViewSet(viewsets.ModelViewSet):
 class TransferViewSet(viewsets.ModelViewSet):
     queryset = Transfer.objects.all()
     serializer_class = TransferSerializer
+    
+
+class TransferStudyFormViewSet(viewsets.ModelViewSet):
+    queryset = TransferStudyForm.objects.all()
+    serializer_class = TransferStudyFormSerializer

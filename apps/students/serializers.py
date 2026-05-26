@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.university.models import StudyForm
 
 from .models import (
     Citizenship,
@@ -6,10 +7,16 @@ from .models import (
     Student,
     StudentCitizenship,
     StudentHistory,
-    StudentLanguage,
     Transfer,
     University,
+    TransferStudyForm,
 )
+
+
+class StudyFormSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudyForm
+        fields = '__all__'
 
 
 class EventTypeSerializer(serializers.ModelSerializer):
@@ -22,17 +29,6 @@ class CitizenshipSerializer(serializers.ModelSerializer):
     class Meta:
         model = Citizenship
         fields = '__all__'
-
-
-class StudentLanguageSerializer(serializers.ModelSerializer):
-    language_display = serializers.SerializerMethodField()
-
-    class Meta:
-        model = StudentLanguage
-        fields = '__all__'
-
-    def get_language_display(self, obj: StudentLanguage) -> str:
-        return obj.get_language_display()
 
 
 class StudentHistorySerializer(serializers.ModelSerializer):
@@ -49,14 +45,28 @@ class UniversitySerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class TransferStudyFormSerializer(serializers.ModelSerializer):
+    study_form_name = serializers.CharField(source='study_form.name', read_only=True)
+    transfer_info = serializers.CharField(source='transfer.__str__', read_only=True)
+
+    class Meta:
+        model = TransferStudyForm
+        fields = '__all__'
+
+
 class TransferSerializer(serializers.ModelSerializer):
     university_name = serializers.CharField(source='university.name', read_only=True)
     specialty_code = serializers.CharField(source='specialty.specialty_code', read_only=True)
     specialty_name = serializers.CharField(source='specialty.name', read_only=True)
-
+    study_forms = serializers.SerializerMethodField()
+    
     class Meta:
         model = Transfer
         fields = '__all__'
+
+    def get_study_forms(self, obj: Transfer):
+        forms = obj.transfer_study_forms.all()
+        return TransferStudyFormSerializer(forms, many=True).data
 
 
 class StudentCitizenshipSerializer(serializers.ModelSerializer):
@@ -69,14 +79,18 @@ class StudentCitizenshipSerializer(serializers.ModelSerializer):
 
 class StudentSerializer(serializers.ModelSerializer):
     history = StudentHistorySerializer(many=True, read_only=True)
-    languages = StudentLanguageSerializer(many=True, read_only=True)
     citizenships = StudentCitizenshipSerializer(
         source='student_citizenships',
         many=True,
         read_only=True,
     )
     transfers = TransferSerializer(many=True, read_only=True)
+    languages_display = serializers.SerializerMethodField()
+    languages_list = serializers.ListField(source='languages', read_only=True)
 
     class Meta:
         model = Student
         fields = '__all__'
+        
+    def get_languages_display(self, obj: Student) -> str:
+        return obj.get_languages_display()
