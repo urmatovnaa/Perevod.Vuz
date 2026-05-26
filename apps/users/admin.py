@@ -9,13 +9,26 @@ from apps.users.models import User
 class UserCreationForm(forms.ModelForm):
     """
     Форма приглашения сотрудника Мастермайндом.
+
     Поля паролей и username скрыты — система их сгенерирует сама
     при сохранении (см. UserAdmin.save_model).
+
+    Из choices роли намеренно убран ADMIN: суперпользователи создаются
+    отдельно (CLI `createsuperuser` или `POST /api/users/admins/`)
+    с явно введёнными email и паролем — это другой UX-флоу.
     """
 
     class Meta:
         model = User
         fields = ('first_name', 'last_name', 'role', 'faculty_id')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['role'].choices = [
+            (value, label)
+            for value, label in self.fields['role'].choices
+            if value and value != User.Role.ADMIN
+        ]
 
     def save(self, commit=True):
         # Объект НЕ сохраняем здесь — фактическое создание делает
