@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from unfold.admin import ModelAdmin
+
 from .models import (
     Citizenship,
     EventType,
@@ -13,24 +15,24 @@ from .models import (
 
 
 @admin.register(Student)
-class StudentAdmin(admin.ModelAdmin):
+class StudentAdmin(ModelAdmin):
     list_display = ('last_name', 'first_name', 'patronymic', 'snils')
     search_fields = ('last_name', 'first_name', 'patronymic', 'snils')
 
 
 @admin.register(Citizenship)
-class CitizenshipAdmin(admin.ModelAdmin):
+class CitizenshipAdmin(ModelAdmin):
     search_fields = ('name',)
 
 
 @admin.register(StudentCitizenship)
-class StudentCitizenshipAdmin(admin.ModelAdmin):
+class StudentCitizenshipAdmin(ModelAdmin):
     list_display = ('student', 'citizenship')
     list_filter = ('citizenship',)
 
 
 @admin.register(EventType)
-class EventTypeAdmin(admin.ModelAdmin):
+class EventTypeAdmin(ModelAdmin):
     search_fields = ('name',)
 
 
@@ -43,7 +45,7 @@ class StudentHistoryAdmin(admin.ModelAdmin):
 
 
 @admin.register(University)
-class UniversityAdmin(admin.ModelAdmin):
+class UniversityAdmin(ModelAdmin):
     search_fields = ('name',)
 
 

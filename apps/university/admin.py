@@ -4,7 +4,7 @@ from .models import Faculty, Fgos, Potok, Profile, Specialty, StudyForm, Educati
 
 
 @admin.register(Faculty)
-class FacultyAdmin(admin.ModelAdmin):
+class FacultyAdmin(ModelAdmin):
     list_display = ('name', 'dean_last_name', 'dean_first_name', 'dean_patronymic')
     search_fields = ('name', 'dean_last_name', 'dean_first_name', 'dean_patronymic')
 
@@ -36,7 +36,7 @@ class SpecialtyEducationLevelAdmin(admin.ModelAdmin):
 
 
 @admin.register(Fgos)
-class FgosAdmin(admin.ModelAdmin):
+class FgosAdmin(ModelAdmin):
     search_fields = ('name',)
 
 
@@ -55,6 +55,6 @@ class ProfileStudyFormAdmin(admin.ModelAdmin):
 
 
 @admin.register(Potok)
-class PotokAdmin(admin.ModelAdmin):
+class PotokAdmin(ModelAdmin):
     list_display = ('name', 'profile', 'budget_places', 'paid_places')
     list_filter = ('profile',)
