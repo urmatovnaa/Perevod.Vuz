@@ -1,6 +1,5 @@
 from django.db import models
 from django.conf import settings
-from apps.users.models import User
 
 
 class SessionStatus(models.Model):
@@ -59,7 +58,7 @@ class VotingMember(models.Model):
         verbose_name='Сессия голосования',
     )
     user = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='voting_memberships',
         verbose_name='Пользователь',
@@ -82,7 +81,7 @@ class Vote(models.Model):
         'Номер заявки',
     )
     user = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='votes',
         verbose_name='Пользователь',

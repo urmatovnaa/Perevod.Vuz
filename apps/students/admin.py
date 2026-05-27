@@ -13,22 +13,56 @@ from .models import (
     TransferStudyForm,
 )
 
+class StudentCitizenshipInline(admin.StackedInline):
+    """Inline для гражданств студента"""
+    model = StudentCitizenship
+    extra = 1
+    verbose_name = 'гражданство'
+    verbose_name_plural = 'гражданства'
+
+
+class StudentHistoryInline(admin.StackedInline):
+    """Inline для истории студента"""
+    model = StudentHistory
+    extra = 1
+    verbose_name = 'запись в истории'
+    verbose_name_plural = 'история студента'
+    fields = ('event_type', 'date', 'document', 'reason', 'status_reason')
+
+
+class TransferInline(admin.StackedInline):
+    """Inline для переводов студента"""
+    model = Transfer
+    extra = 1
+    verbose_name = 'перевод'
+    verbose_name_plural = 'переводы'
+    fields = ('university', 'specialty', 'profile')
+    show_change_link = True
+
+
+class TransferStudyFormInline(admin.TabularInline):
+    """Inline для форм обучения перевода"""
+    model = TransferStudyForm
+    extra = 1
+    verbose_name = 'форма обучения'
+    verbose_name_plural = 'формы обучения'
+
+
 
 @admin.register(Student)
 class StudentAdmin(ModelAdmin):
     list_display = ('last_name', 'first_name', 'patronymic', 'snils')
     search_fields = ('last_name', 'first_name', 'patronymic', 'snils')
+    inlines = [
+        StudentCitizenshipInline,
+        StudentHistoryInline,
+        TransferInline,
+    ]
 
 
 @admin.register(Citizenship)
 class CitizenshipAdmin(ModelAdmin):
     search_fields = ('name',)
-
-
-@admin.register(StudentCitizenship)
-class StudentCitizenshipAdmin(ModelAdmin):
-    list_display = ('student', 'citizenship')
-    list_filter = ('citizenship',)
 
 
 @admin.register(EventType)
@@ -54,10 +88,4 @@ class TransferAdmin(ModelAdmin):
     list_display = ('student', 'university', 'specialty', 'profile')
     list_filter = ('university',)
     search_fields = ('student__last_name', 'student__first_name', 'profile')
-    
-
-@admin.register(TransferStudyForm)
-class TransferStudyFormAdmin(ModelAdmin):
-    list_display = ('transfer', 'study_form')
-    list_filter = ('transfer', 'study_form')
-    search_fields = ('transfer__student__last_name', 'study_form__name')
+    inlines = [TransferStudyFormInline]

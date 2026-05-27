@@ -20,19 +20,22 @@ class EducationLevelAdmin(ModelAdmin):
     list_display = ('name',)
     search_fields = ('name',)
 
-    
+
+
+class SpecialtyEducationLevelInline(admin.TabularInline):
+    """Inline для уровней обучения специальности"""
+    model = SpecialtyEducationLevel
+    extra = 1
+    verbose_name = 'уровень обучения'
+    verbose_name_plural = 'уровни обучения'
+
+
 @admin.register(Specialty)
 class SpecialtyAdmin(ModelAdmin):
     list_display = ('name', 'faculty', 'specialty_code')
     list_filter = ('faculty',)
     search_fields = ('name', 'specialty_code')
-
-
-@admin.register(SpecialtyEducationLevel)
-class SpecialtyEducationLevelAdmin(ModelAdmin):
-    list_display = ('specialty', 'education_level')
-    list_filter = ('specialty', 'education_level')
-    search_fields = ('specialty__name', 'education_level__name')
+    inlines = [SpecialtyEducationLevelInline]
 
 
 @admin.register(Fgos)
@@ -40,18 +43,20 @@ class FgosAdmin(ModelAdmin):
     search_fields = ('name',)
 
 
+class ProfileStudyFormInline(admin.TabularInline):
+    """Inline для форм обучения профиля"""
+    model = ProfileStudyForm
+    extra = 1
+    verbose_name = 'форма обучения'
+    verbose_name_plural = 'формы обучения'
+    
+
 @admin.register(Profile)
 class ProfileAdmin(ModelAdmin):
     list_display = ('name', 'specialty', 'fgos', 'study_years', 'get_languages_display')
     list_filter = ('fgos',)
     search_fields = ('name',)
-
-
-@admin.register(ProfileStudyForm)
-class ProfileStudyFormAdmin(ModelAdmin):
-    list_display = ('profile', 'study_form')
-    list_filter = ('profile', 'study_form')
-    search_fields = ('profile__name', 'study_form__name')
+    inlines = [ProfileStudyFormInline]
 
 
 @admin.register(Potok)
