@@ -1,8 +1,6 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from apps.users.services.credentials import TEMPORARY_EMAIL_DOMAIN
-
 User = get_user_model()
 
 
@@ -37,7 +35,7 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class StaffAdminCreateSerializer(serializers.Serializer):
-    """Роль admin: email + пароль, постоянный пароль с момента создания."""
+    """Роль admin: email + пароль. Email — обязателен."""
 
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=8)
@@ -61,8 +59,10 @@ class StaffAdminCreateSerializer(serializers.Serializer):
 
 class ProvisionedUserCreateSerializer(serializers.Serializer):
     """
-    API-вариант приглашения: имя + фамилия + роль.
-    Возвращает сгенерированный логин и временный пароль один раз.
+    Создание commission_member / voter Мастермайндом:
+    имя + фамилия + роль → генерируется username и одноразовый пароль.
+    Email при создании не запрашивается — он опционален и привязывается
+    позже самим пользователем.
     """
 
     first_name = serializers.CharField(max_length=150)
@@ -71,9 +71,6 @@ class ProvisionedUserCreateSerializer(serializers.Serializer):
         choices=[
             (User.Role.COMMISSION_MEMBER, 'Член комиссии'),
             (User.Role.VOTER, 'Голосующий'),
-            (User.Role.SECRETARY, 'Секретарь'),
-            (User.Role.DIRECTOR, 'Директор'),
-            (User.Role.MASTERMIND, 'Мастермайнд'),
         ],
     )
     faculty_id = serializers.IntegerField(required=False, allow_null=True)
@@ -103,8 +100,8 @@ class ProvisionedUserCreateSerializer(serializers.Serializer):
             'temporary_password': getattr(self, '_temporary_password', None),
             'message': (
                 'Передайте логин и одноразовый пароль пользователю один раз. '
-                'При первом входе он подтвердит реальный email и задаст постоянный пароль '
-                'через /api/users/complete-registration/.'
+                'При первом входе он сменит пароль через '
+                '/api/users/complete-registration/.'
             ),
         }
 
@@ -114,8 +111,8 @@ class CompleteRegistrationSerializer(serializers.Serializer):
     Завершение регистрации после первого входа.
 
     Обязательно: `new_password` — пользователь МЕНЯЕТ временный пароль.
-    Опционально: `email` — пользователь может сразу привязать свой реальный
-    email или сделать это позже через `PATCH /api/users/me/`.
+    Опционально: `email` — пользователь может сразу привязать свой email
+    или сделать это позже через `PATCH /api/users/me/`.
     После сохранения сбрасывается `is_temporary_password`.
     """
 
@@ -126,10 +123,6 @@ class CompleteRegistrationSerializer(serializers.Serializer):
         if not value:
             return value
         normalized = value.strip().lower()
-        if normalized.endswith(f'@{TEMPORARY_EMAIL_DOMAIN}'):
-            raise serializers.ValidationError(
-                'Нельзя использовать временный email — укажите свой реальный.',
-            )
         request = self.context.get('request')
         qs = User.objects.filter(email__iexact=normalized)
         if request and request.user.is_authenticated:
@@ -154,10 +147,7 @@ class CompleteRegistrationSerializer(serializers.Serializer):
 
 
 class MeSerializer(serializers.ModelSerializer):
-    """
-    Профиль текущего пользователя. PATCH — обновить email/имя/фамилию.
-    Email можно поменять только на реальный (не `*@temporary.bfu.ru`).
-    """
+    """Профиль текущего пользователя. PATCH — обновить email/имя/фамилию."""
 
     class Meta:
         model = User
@@ -183,10 +173,6 @@ class MeSerializer(serializers.ModelSerializer):
         if not value:
             return value
         normalized = value.strip().lower()
-        if normalized.endswith(f'@{TEMPORARY_EMAIL_DOMAIN}'):
-            raise serializers.ValidationError(
-                'Нельзя сохранить временный email как реальный.',
-            )
         qs = User.objects.filter(email__iexact=normalized).exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError(
@@ -196,7 +182,7 @@ class MeSerializer(serializers.ModelSerializer):
 
 
 class ChangePasswordSerializer(serializers.Serializer):
-    """Сменить только пароль (для пользователей, у которых уже привязан реальный email)."""
+    """Сменить пароль по `old_password` (для уже зарегистрированных)."""
 
     old_password = serializers.CharField(write_only=True)
     new_password = serializers.CharField(write_only=True, min_length=8)

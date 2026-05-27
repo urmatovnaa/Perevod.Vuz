@@ -2,71 +2,74 @@ from django.contrib.auth.models import BaseUserManager
 from django.db import transaction
 
 from apps.users.services.credentials import (
-    generate_temporary_email,
     generate_username,
-    generate_username_from_email,
     make_random_password,
 )
 
 
 class UserManager(BaseUserManager):
-    """Менеджер пользователя с email как основным логином."""
+    """
+    Менеджер пользователя.
+
+    Все обращения к модели идут через `self.model`, чтобы менеджер не
+    зависел от конкретного класса `apps.users.models.User` и переживал
+    подмену через `settings.AUTH_USER_MODEL`.
+    """
 
     use_in_migrations = True
 
-    def _create_user(self, email, username, password, **extra_fields):
-        if not email:
-            raise ValueError('Email обязателен.')
+    def _create_user(self, username, email=None, password=None, **extra_fields):
         if not username:
             raise ValueError('Username обязателен.')
-        email = self.normalize_email(email)
-        user = self.model(email=email, username=username, **extra_fields)
+        email = self.normalize_email(email) if email else None
+        user = self.model(username=username, email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
         return user
 
-    def create_user(self, email, username=None, password=None, **extra_fields):
-        from apps.users.models import User
-
+    def create_user(self, username, email=None, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', False)
         extra_fields.setdefault('is_superuser', False)
-        extra_fields.setdefault('role', User.Role.DIRECTOR)
-        if not username:
-            username = generate_username_from_email(email)
-        return self._create_user(email, username, password, **extra_fields)
+        extra_fields.setdefault('role', self.model.Role.VOTER)
+        return self._create_user(username, email, password, **extra_fields)
 
-    def create_superuser(self, email, username=None, password=None, **extra_fields):
-        from apps.users.models import User
-
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
-        extra_fields.setdefault('role', User.Role.ADMIN)
+        extra_fields.setdefault('role', self.model.Role.ADMIN)
         extra_fields.setdefault('is_temporary_password', False)
 
         if extra_fields.get('is_staff') is not True:
             raise ValueError('Суперпользователь должен иметь is_staff=True.')
         if extra_fields.get('is_superuser') is not True:
             raise ValueError('Суперпользователь должен иметь is_superuser=True.')
+        if not email:
+            raise ValueError('Email обязателен для суперпользователя.')
 
-        if not username:
-            username = generate_username_from_email(email)
-        return self._create_user(email, username, password, **extra_fields)
+        return self._create_user(username, email, password, **extra_fields)
 
     @transaction.atomic
     def create_admin(self, email: str, password: str, **extra_fields):
-        """Совместимый с прежним API алиас: создаёт superuser-админа по email."""
-        from apps.users.models import User
-
+        """
+        Создание админа: вводятся только email и пароль.
+        Username приравнивается к email — чтобы и `login=<email>`, и
+        `login=<username>` через EmailOrUsernameModelBackend срабатывали.
+        """
+        if not email:
+            raise ValueError('Email обязателен для админа.')
         email = email.strip().lower()
         if self.filter(email__iexact=email).exists():
             raise ValueError('Пользователь с таким email уже существует.')
+        if self.filter(username__iexact=email).exists():
+            raise ValueError('Пользователь с таким логином уже существует.')
 
-        extra_fields.setdefault('role', User.Role.ADMIN)
+        extra_fields.setdefault('role', self.model.Role.ADMIN)
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
         extra_fields.setdefault('is_temporary_password', False)
 
-        return self.create_user(
+        return self._create_user(
+            username=email,
             email=email,
             password=password,
             **extra_fields,
@@ -82,33 +85,34 @@ class UserManager(BaseUserManager):
         faculty_id: int | None = None,
     ) -> tuple:
         """
-        Создание пользователя Мастермайндом: только имя, фамилия и роль.
-        Сама генерируется username (транслит), временный email
-        (`<username>@temporary.bfu.ru`) и одноразовый пароль.
+        Создание пользователя Мастермайндом: имя + фамилия + роль
+        (только commission_member и voter).
+
+        Генерируется постоянный username формата `ivan_ivanov_734`,
+        одноразовый пароль. Email — опционален и привязывается позже
+        через `/api/users/me/` или `/api/users/complete-registration/`.
+
         Возвращает (user, username, plain_password).
         """
-        from apps.users.models import User
-
-        # Все значения должны существовать в User.Role.choices, иначе БД
-        # выбросит ошибку валидации при сохранении строки. Если добавляешь
-        # сюда новую роль — добавь её и в User.Role.
         allowed_roles = {
-            User.Role.COMMISSION_MEMBER,
-            User.Role.VOTER,
-            User.Role.SECRETARY,
-            User.Role.DIRECTOR,
-            User.Role.MASTERMIND,
+            self.model.Role.COMMISSION_MEMBER,
+            self.model.Role.VOTER,
         }
         if role not in allowed_roles:
-            raise ValueError('Эту роль нельзя создавать через провижининг.')
+            raise ValueError(
+                'Провижининг доступен только для ролей commission_member и voter.',
+            )
 
-        username = generate_username(first_name, last_name)
-        temporary_email = generate_temporary_email(username)
+        username = generate_username(
+            first_name,
+            last_name,
+            user_model=self.model,
+        )
         plain_password = make_random_password(length=10)
 
         user = self._create_user(
-            email=temporary_email,
             username=username,
+            email=None,
             password=plain_password,
             first_name=first_name,
             last_name=last_name,
