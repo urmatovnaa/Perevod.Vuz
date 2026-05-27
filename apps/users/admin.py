@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import UserChangeForm as DjangoUserChangeForm
 from unfold.admin import ModelAdmin
 
 User = get_user_model()
@@ -37,29 +38,39 @@ class UserCreationForm(forms.ModelForm):
         return super().save(commit=False)
 
 
-class UserChangeForm(forms.ModelForm):
+class UserChangeForm(DjangoUserChangeForm):
     """
     Форма редактирования существующего пользователя.
 
-    `is_temporary_password` намеренно не входит в редактируемые поля:
-    флаг должен сбрасываться только через `/api/users/complete-registration/`
+    Наследуется от `django.contrib.auth.forms.UserChangeForm`, чтобы поле
+    `password` оставалось `ReadOnlyPasswordHashField`: в админке оно
+    показывается как нередактируемый хеш с ссылкой на отдельную форму
+    смены пароля. Без этого Unfold отрисовывал бы password как обычный
+    `<input type="text">` и хеш можно было бы переписать руками.
+
+    `is_temporary_password` фигурирует в `UserAdmin.readonly_fields` —
+    флаг должен сниматься только через `/api/users/complete-registration/`
     или `change-password`.
     """
 
-    class Meta:
+    class Meta(DjangoUserChangeForm.Meta):
         model = User
         fields = (
             'username',
+            'password',
             'email',
             'first_name',
             'last_name',
             'role',
             'faculty_id',
+            'is_temporary_password',
             'is_active',
             'is_staff',
             'is_superuser',
             'groups',
             'user_permissions',
+            'last_login',
+            'date_joined',
         )
 
 
