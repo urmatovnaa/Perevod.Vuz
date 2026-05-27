@@ -4,7 +4,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm as DjangoUserChangeForm
 from django.contrib.auth.hashers import identify_hasher
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 from unfold.admin import ModelAdmin
+from unfold.decorators import action as unfold_action
 
 from apps.users.services.credentials import make_random_password
 
@@ -51,9 +54,7 @@ class UserChangeForm(DjangoUserChangeForm):
     * `is_temporary_password` тоже не в Meta.fields: показывается через
       `UserAdmin.readonly_fields`, чтобы Мастермайнд не мог снять флаг
       руками — сбрасывается только через complete-registration/change-password.
-    * В choices `role` нет ADMIN-роли. Если у текущего юзера уже стоит
-      ADMIN, его роль закрепляется (`disabled=True`), чтобы Мастермайнд
-      не мог понизить админа и Django не принял подменённое значение из POST.
+    * В choices `role` нет ADMIN-роли.
     """
 
     class Meta(DjangoUserChangeForm.Meta):
@@ -117,6 +118,8 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     )
 
     actions = ('reset_temporary_password',)
+    # Кнопка-action прямо на странице редактирования пользователя (Unfold).
+    actions_detail = ['reset_temporary_password_detail']
 
     fieldsets = (
         (None, {
@@ -190,11 +193,11 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         masked_tail = '•' * 24
         masked = obj.password[:12] + masked_tail
         status = (
-            '⏱ временный (одноразовый)'
+            '⏱ одноразовый(требуется ручная замена)'
             if obj.is_temporary_password
             else '🔒 постоянный'
         )
-        return f'{algorithm} | {status} | {masked}'
+        return f'{status} | {masked}'
 
     def get_form(self, request, obj=None, **kwargs):
         if obj is None:
@@ -231,13 +234,24 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         if change:
             super().save_related(request, form, formsets, change)
 
-    @admin.action(description='Сбросить пароль и показать новый временный')
+    @staticmethod
+    def _reset_password_for(user):
+        """
+        Генерирует и сохраняет новый одноразовый пароль.
+        Возвращает plain-текст (живёт только в RAM ответа).
+        """
+        plain = make_random_password(length=10)
+        user.set_password(plain)
+        user.is_temporary_password = True
+        user.save(update_fields=['password', 'is_temporary_password'])
+        return plain
+
+    @admin.action(description='Сгенерировать новый одноразовый пароль')
     def reset_temporary_password(self, request, queryset):
         """
-        Безопасный аналог «увидеть пароль» для рассылки: генерирует
-        новый одноразовый пароль, сохраняет только хеш, plain показывает
-        Мастермайнду один раз через flash-сообщение и тут же забывает.
-        Суперпользователей через этот action не трогаем.
+        Массовый сброс пароля из списка пользователей.
+        Plain показывается Мастермайнду один раз через flash-сообщение,
+        затем существует только в виде хеша. Суперпользователей пропускаем.
         """
         for user in queryset:
             if user.is_superuser:
@@ -250,10 +264,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                     level=messages.WARNING,
                 )
                 continue
-            plain = make_random_password(length=10)
-            user.set_password(plain)
-            user.is_temporary_password = True
-            user.save(update_fields=['password', 'is_temporary_password'])
+            plain = self._reset_password_for(user)
             self.message_user(
                 request,
                 (
@@ -262,3 +273,39 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 ),
                 level=messages.SUCCESS,
             )
+
+    @unfold_action(
+        description='Сгенерировать новый одноразовый пароль',
+        url_path='reset-temp-password',
+    )
+    def reset_temporary_password_detail(self, request, object_id):
+        """
+        Кнопка на странице редактирования: тот же сброс пароля, но для
+        одного пользователя. После выполнения редиректит обратно на
+        change-view, чтобы Мастермайнд сразу увидел plain-пароль во
+        всплывающем уведомлении.
+        """
+        change_url = reverse('admin:users_user_change', args=[object_id])
+        user = self.get_object(request, object_id)
+        if user is None:
+            messages.error(request, 'Пользователь не найден.')
+            return HttpResponseRedirect(
+                reverse('admin:users_user_changelist'),
+            )
+        if user.is_superuser:
+            messages.warning(
+                request,
+                'Суперпользователю нельзя сбросить пароль через эту кнопку — '
+                'воспользуйтесь стандартной формой смены пароля.',
+            )
+            return HttpResponseRedirect(change_url)
+
+        plain = self._reset_password_for(user)
+        messages.success(
+            request,
+            (
+                f'Новый временный пароль для {user.username}: {plain}. '
+                'Передайте его пользователю один раз — в БД хранится только хеш.'
+            ),
+        )
+        return HttpResponseRedirect(change_url)
