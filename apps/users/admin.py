@@ -269,7 +269,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 request,
                 (
                     f'{user.username}: новый временный пароль — {plain}. '
-                    'Запомните и передайте пользователю один раз.'
+                    'Передайте пароль пользователю, это сообщение является временным'
                 ),
                 level=messages.SUCCESS,
             )
@@ -312,7 +312,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             request,
             (
                 f'Новый временный пароль для {user.username}: {plain}. '
-                'Передайте его пользователю один раз — в БД хранится только хеш.'
+                'Передайте пароль пользователю, это сообщение является временным'
             ),
         )
         return HttpResponseRedirect(change_url)
