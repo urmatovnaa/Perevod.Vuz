@@ -234,6 +234,20 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         if change:
             super().save_related(request, form, formsets, change)
 
+    def response_add(self, request, obj, post_url_continue=None):
+        """
+        Подавляем стандартное "The X was added successfully" от Django:
+        у нас уже есть своё содержательное сообщение с логином и
+        одноразовым паролем, добавленное в save_model. Второе сообщение
+        в плашке только перегружает интерфейс.
+        """
+        original_message_user = self.message_user
+        self.message_user = lambda *args, **kwargs: None
+        try:
+            return super().response_add(request, obj, post_url_continue)
+        finally:
+            self.message_user = original_message_user
+
     @staticmethod
     def _reset_password_for(user):
         """
