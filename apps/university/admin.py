@@ -10,26 +10,26 @@ class FacultyAdmin(ModelAdmin):
 
 
 @admin.register(StudyForm)
-class StudyFormAdmin(admin.ModelAdmin):
+class StudyFormAdmin(ModelAdmin):
     list_display = ('name',)
     search_fields = ('name',)
 
 
 @admin.register(EducationLevel)
-class EducationLevelAdmin(admin.ModelAdmin):
+class EducationLevelAdmin(ModelAdmin):
     list_display = ('name',)
     search_fields = ('name',)
 
     
 @admin.register(Specialty)
-class SpecialtyAdmin(admin.ModelAdmin):
+class SpecialtyAdmin(ModelAdmin):
     list_display = ('name', 'faculty', 'specialty_code')
     list_filter = ('faculty',)
     search_fields = ('name', 'specialty_code')
 
 
 @admin.register(SpecialtyEducationLevel)
-class SpecialtyEducationLevelAdmin(admin.ModelAdmin):
+class SpecialtyEducationLevelAdmin(ModelAdmin):
     list_display = ('specialty', 'education_level')
     list_filter = ('specialty', 'education_level')
     search_fields = ('specialty__name', 'education_level__name')
@@ -41,14 +41,14 @@ class FgosAdmin(ModelAdmin):
 
 
 @admin.register(Profile)
-class ProfileAdmin(admin.ModelAdmin):
+class ProfileAdmin(ModelAdmin):
     list_display = ('name', 'specialty', 'fgos', 'study_years', 'get_languages_display')
     list_filter = ('fgos',)
     search_fields = ('name',)
 
 
 @admin.register(ProfileStudyForm)
-class ProfileStudyFormAdmin(admin.ModelAdmin):
+class ProfileStudyFormAdmin(ModelAdmin):
     list_display = ('profile', 'study_form')
     list_filter = ('profile', 'study_form')
     search_fields = ('profile__name', 'study_form__name')

@@ -13,6 +13,12 @@ from .models import (
 )
 
 
+class StudyFormSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudyForm
+        fields = '__all__'
+
+
 class FacultySerializer(serializers.ModelSerializer):
     class Meta:
         model = Faculty
@@ -22,12 +28,6 @@ class FacultySerializer(serializers.ModelSerializer):
 class EducationLevelSerializer(serializers.ModelSerializer):
     class Meta:
         model = EducationLevel
-        fields = '__all__'
-
-
-class FacultySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Faculty
         fields = '__all__'
 
 
@@ -42,7 +42,7 @@ class SpecialtyEducationLevelSerializer(serializers.ModelSerializer):
 
 class SpecialtySerializer(serializers.ModelSerializer):
     faculty_name = serializers.CharField(source='faculty.name', read_only=True)
-    education_levels = serializers.SerializerMethodField()
+    education_levels = serializers.SlugRelatedField(source='specialty_education_levels', slug_field='education_level__name')
 
     class Meta:
         model = Specialty
@@ -72,7 +72,7 @@ class ProfileSerializer(serializers.ModelSerializer):
     specialty_name = serializers.CharField(source='specialty.name', read_only=True)
     specialty_code = serializers.CharField(source='specialty.specialty_code', read_only=True)
     fgos_name = serializers.CharField(source='fgos.name', read_only=True)
-    study_forms = serializers.SerializerMethodField()
+    study_forms = serializers.SlugRelatedField(source='profile_study_forms', slug_field='study_form__name')
     languages_display = serializers.SerializerMethodField()
     languages_list = serializers.ListField(source='languages', read_only=True)
 

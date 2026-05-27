@@ -123,8 +123,8 @@ class Profile(models.Model):
     languages = MultiSelectField(
         'Языки преподавания',
         choices=Language.choices,
-        max_length=20,
-        default=['ru']
+        max_length=128,
+        default='ru'
     )
 
     class Meta:
