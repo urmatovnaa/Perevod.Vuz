@@ -58,7 +58,11 @@ class TransferSerializer(serializers.ModelSerializer):
     university_name = serializers.CharField(source='university.name', read_only=True)
     specialty_code = serializers.CharField(source='specialty.specialty_code', read_only=True)
     specialty_name = serializers.CharField(source='specialty.name', read_only=True)
-    study_forms = serializers.SerializerMethodField()
+    study_forms = serializers.SlugRelatedField(
+        source='transfer_study_forms',
+        many=True,
+        read_only=True,
+        slug_field='study_form__name')
     
     class Meta:
         model = Transfer
@@ -79,10 +83,11 @@ class StudentCitizenshipSerializer(serializers.ModelSerializer):
 
 class StudentSerializer(serializers.ModelSerializer):
     history = StudentHistorySerializer(many=True, read_only=True)
-    citizenships = StudentCitizenshipSerializer(
+    citizenships = serializers.SlugRelatedField(
         source='student_citizenships',
         many=True,
         read_only=True,
+        slug_field='citizenship__name'
     )
     transfers = TransferSerializer(many=True, read_only=True)
     languages_display = serializers.SerializerMethodField()

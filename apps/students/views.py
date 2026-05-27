@@ -30,7 +30,12 @@ class StudyFormViewSet(viewsets.ModelViewSet):
     
 
 class StudentViewSet(viewsets.ModelViewSet):
-    queryset = Student.objects.all()
+    queryset = Student.objects.all().prefetch_related(
+    'history__event_type',
+    'student_citizenships__citizenship',
+    'transfers__university',
+    'transfers__specialty',
+    'transfers__transfer_study_forms__study_form')
     serializer_class = StudentSerializer
 
 
@@ -60,7 +65,7 @@ class UniversityViewSet(viewsets.ModelViewSet):
 
 
 class TransferViewSet(viewsets.ModelViewSet):
-    queryset = Transfer.objects.all()
+    queryset = Transfer.objects.all().select_related('university', 'specialty').prefetch_related('transfer_study_forms__study_form')
     serializer_class = TransferSerializer
     
 
