@@ -4,7 +4,6 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -24,11 +23,10 @@ User = get_user_model()
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     """
-    Принимает поле `login` (значение — email ИЛИ сгенерированный username,
-    бэкенд EmailOrUsernameModelBackend найдёт и так, и так).
-
+    Принимает поле `login` (значение — email или сгенерированный username).
+    EmailOrUsernameModelBackend разрешит и тот, и другой случай.
     В ответе — `is_temporary_password`, чтобы фронт перенаправил
-    пользователя на страницу завершения регистрации при первом входе.
+    пользователя на complete-registration при первом входе.
     """
 
     username_field = 'login'
@@ -50,20 +48,50 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
 
-class CompleteRegistrationView(APIView):
+class UserViewSet(ModelViewSet):
     """
-    Эндпоинт первого входа: пользователь меняет временный пароль
-    (обязательно) и опционально привязывает реальный email.
-    Возвращает свежий JWT.
+    CRUD пользователей + actions для регистрации, профиля и смены пароля.
 
-    Доступен только пользователю с is_temporary_password=True — иначе
-    через этот эндпоинт можно было бы сменить пароль без old_password
-    (обход ChangePasswordSerializer).
+    Матрица прав (см. `get_permissions`):
+      - complete-registration / change-password → IsAuthenticated
+        (нужно, чтобы пользователь с временным паролем мог их вызвать);
+      - me → IsRegistrationCompleted;
+      - все остальные (CRUD, admins, provisioned) → IsRegistrationCompleted + IsSuperUser.
+
+    Все эндпоинты живут под управлением DefaultRouter — никакой ручной
+    маршрутизации, поэтому коллизия `pk vs action` исключена, а на
+    неверный HTTP-метод DRF возвращает 405 без запроса в БД.
     """
 
-    permission_classes = [IsAuthenticated]
+    queryset = User.objects.all().order_by('username')
+    serializer_class = UserSerializer
 
-    def post(self, request):
+    _TEMP_PASSWORD_ACTIONS = frozenset({'complete_registration', 'change_password'})
+    _SELF_ACTIONS = frozenset({'me'})
+
+    def get_permissions(self):
+        if self.action is None:
+            # Метод не замаплен ни на одно действие — пусть DRF вернёт 405,
+            # не блокируя запрос лишней permission-проверкой.
+            permission_classes = [IsAuthenticated]
+        elif self.action in self._TEMP_PASSWORD_ACTIONS:
+            permission_classes = [IsAuthenticated]
+        elif self.action in self._SELF_ACTIONS:
+            permission_classes = [IsRegistrationCompleted]
+        else:
+            permission_classes = [IsRegistrationCompleted, IsSuperUser]
+        return [permission() for permission in permission_classes]
+
+    @action(detail=False, methods=['post'], url_path='complete-registration')
+    def complete_registration(self, request):
+        """
+        Первый вход: пользователь обязательно меняет временный пароль и
+        опционально привязывает реальный email. Возвращает свежий JWT.
+
+        Доступен только пользователю с is_temporary_password=True — иначе
+        через этот эндпоинт можно было бы сменить пароль без old_password
+        (обход change-password).
+        """
         if not request.user.is_temporary_password:
             return Response(
                 {'detail': 'Вы уже завершили регистрацию. Доступ запрещён.'},
@@ -88,11 +116,9 @@ class CompleteRegistrationView(APIView):
             status=status.HTTP_200_OK,
         )
 
-
-class ChangePasswordView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
+    @action(detail=False, methods=['post'], url_path='change-password')
+    def change_password(self, request):
+        """Смена пароля по `old_password`/`new_password`."""
         serializer = ChangePasswordSerializer(
             data=request.data,
             context={'request': request},
@@ -104,20 +130,7 @@ class ChangePasswordView(APIView):
             status=status.HTTP_200_OK,
         )
 
-
-class UserViewSet(ModelViewSet):
-    """CRUD пользователей (только для суперпользователя) + два способа создания + `me`."""
-
-    queryset = User.objects.all().order_by('username')
-    serializer_class = UserSerializer
-    permission_classes = [IsRegistrationCompleted, IsSuperUser]
-
-    @action(
-        detail=False,
-        methods=['get', 'patch'],
-        url_path='me',
-        permission_classes=[IsRegistrationCompleted],
-    )
+    @action(detail=False, methods=['get', 'patch'], url_path='me')
     def me(self, request):
         """GET — посмотреть свой профиль; PATCH — обновить email/имя/фамилию."""
         if request.method == 'GET':
@@ -135,7 +148,7 @@ class UserViewSet(ModelViewSet):
 
     @action(detail=False, methods=['post'], url_path='admins')
     def create_admin(self, request):
-        """Роль admin: email + password (фиксированный пароль, не временный)."""
+        """Создание админа: email + password."""
         serializer = StaffAdminCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
@@ -144,13 +157,9 @@ class UserViewSet(ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    @action(detail=False, methods=['post'], url_path='staff-admins')
-    def create_staff_admin(self, request):
-        return self.create_admin(request)
-
     @action(detail=False, methods=['post'], url_path='provisioned')
     def create_provisioned(self, request):
-        """Имя + фамилия + роль → генерируется username и одноразовый пароль."""
+        """Провижининг commission_member / voter — имя + фамилия + роль."""
         serializer = ProvisionedUserCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()

@@ -1,4 +1,10 @@
-"""Транслит, генерация username, временного email и пароля."""
+"""
+Генерация логина и одноразового пароля.
+
+Модель пользователя получаем через `get_user_model()` (через
+settings.AUTH_USER_MODEL) — здесь нет прямого импорта
+`apps.users.models.User`, чтобы код не ломался при подмене модели.
+"""
 
 from __future__ import annotations
 
@@ -13,11 +19,9 @@ _TRANSLIT = {
     'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
 }
 
-TEMPORARY_EMAIL_DOMAIN = 'temporary.bfu.ru'
-
 
 def transliterate(value: str) -> str:
-    """Кириллица → латиница, прочее (латиница, цифры, _) — как есть."""
+    """Кириллица → латиница, прочее (латиница, цифры, `_`, `-`) — как есть."""
     out_chars: list[str] = []
     for ch in value.lower():
         if ch in _TRANSLIT:
@@ -27,9 +31,23 @@ def transliterate(value: str) -> str:
     return ''.join(out_chars).strip('_-')
 
 
-def generate_username(first_name: str, last_name: str) -> str:
-    """`ivan_ivanov` (или `ivan_ivanov_1` при коллизии)."""
-    from apps.users.models import User
+def generate_username(
+    first_name: str,
+    last_name: str,
+    *,
+    user_model=None,
+) -> str:
+    """
+    Логин формата `имя_фамилия_число` (например `ivan_ivanov_734`).
+
+    Числовой суффикс делает логин непохожим на email и сводит к нулю
+    риск коллизий между одноимёнными пользователями. При коллизии
+    подбирается другое случайное число.
+    """
+    if user_model is None:
+        from django.contrib.auth import get_user_model
+
+        user_model = get_user_model()
 
     first = transliterate(first_name)
     last = transliterate(last_name)
@@ -37,42 +55,27 @@ def generate_username(first_name: str, last_name: str) -> str:
     base = '_'.join(base_parts) or 'user'
     base = base[:140]
 
-    username = base
-    suffix = 1
-    while User.objects.filter(username=username).exists():
+    for _ in range(200):
+        suffix = secrets.randbelow(900) + 100  # 100…999
         username = f'{base}_{suffix}'
-        suffix += 1
-    return username[:150]
+        if not user_model.objects.filter(username=username).exists():
+            return username[:150]
 
-
-def generate_username_from_email(email: str) -> str:
-    """Username для админа из локальной части email (с суффиксом при коллизии)."""
-    from apps.users.models import User
-
-    local = email.split('@')[0]
-    base = transliterate(local) or 'admin'
-    base = base[:140]
-
-    username = base
-    suffix = 1
-    while User.objects.filter(username=username).exists():
+    # Маловероятный fallback: расширяем диапазон, пока не найдём свободный.
+    while True:
+        suffix = secrets.randbelow(900_000) + 100_000
         username = f'{base}_{suffix}'
-        suffix += 1
-    return username[:150]
-
-
-def generate_temporary_email(username: str) -> str:
-    """`<username>@temporary.bfu.ru` — нужно, чтобы email был unique и не пуст."""
-    return f'{username}@{TEMPORARY_EMAIL_DOMAIN}'
+        if not user_model.objects.filter(username=username).exists():
+            return username[:150]
 
 
 def make_random_password(length: int = 10) -> str:
-    """Случайный пароль (буквы + цифры). Минимальная длина — 8."""
+    """Случайный пароль (буквы + цифры). Минимум 8 символов."""
     if length < 8:
         length = 8
     alphabet = string.ascii_letters + string.digits
     return ''.join(secrets.choice(alphabet) for _ in range(length))
 
 
-# Алиас для обратной совместимости со старым именем.
+# Алиас для обратной совместимости.
 generate_temporary_password = make_random_password
