@@ -5,9 +5,9 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm as DjangoUserChangeForm
 from django.contrib.auth.hashers import identify_hasher
 from django.http import HttpResponseRedirect
-from django.urls import reverse
+from django.urls import path, reverse
+from django.utils.html import format_html
 from unfold.admin import ModelAdmin
-from unfold.decorators import action as unfold_action
 
 from apps.users.services.credentials import make_random_password
 
@@ -113,13 +113,12 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     readonly_fields = (
         'password_summary',
         'is_temporary_password',
+        'password_actions',
         'last_login',
         'date_joined',
     )
 
     actions = ('reset_temporary_password',)
-    # Кнопка-action прямо на странице редактирования пользователя (Unfold).
-    actions_detail = ['reset_temporary_password_detail']
 
     fieldsets = (
         (None, {
@@ -128,6 +127,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 'email',
                 'password_summary',
                 'is_temporary_password',
+                'password_actions',
             ),
         }),
         (
@@ -274,16 +274,23 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 level=messages.SUCCESS,
             )
 
-    @unfold_action(
-        description='Сгенерировать новый одноразовый пароль',
-        url_path='reset-temp-password',
-    )
-    def reset_temporary_password_detail(self, request, object_id):
+    def get_urls(self):
+        """Регистрируем кастомный URL для кнопки сброса пароля прямо в форме."""
+        custom = [
+            path(
+                '<path:object_id>/reset-temp-password/',
+                self.admin_site.admin_view(self.reset_temporary_password_view),
+                name='users_user_reset_temp_password',
+            ),
+        ]
+        return custom + super().get_urls()
+
+    def reset_temporary_password_view(self, request, object_id):
         """
-        Кнопка на странице редактирования: тот же сброс пароля, но для
-        одного пользователя. После выполнения редиректит обратно на
-        change-view, чтобы Мастермайнд сразу увидел plain-пароль во
-        всплывающем уведомлении.
+        Handler кнопки «Сгенерировать новый одноразовый пароль» из формы
+        редактирования пользователя. Делает то же самое, что массовый action,
+        но для одного юзера, и редиректит обратно на ту же страницу, чтобы
+        Мастермайнд увидел plain-пароль во всплывающем уведомлении.
         """
         change_url = reverse('admin:users_user_change', args=[object_id])
         user = self.get_object(request, object_id)
@@ -309,3 +316,28 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             ),
         )
         return HttpResponseRedirect(change_url)
+
+    @admin.display(description='Действия с паролем')
+    def password_actions(self, obj):
+        """Inline-кнопка под полем `is_temporary_password`."""
+        if not obj or not obj.pk:
+            return '—'
+        if obj.is_superuser:
+            return format_html(
+                '<span style="color:#9aa0a6">'
+                'Сброс через эту форму недоступен для суперпользователя.'
+                '</span>',
+            )
+        url = reverse(
+            'admin:users_user_reset_temp_password',
+            args=[obj.pk],
+        )
+        return format_html(
+            '<a href="{}" class="button"'
+            ' style="display:inline-block;padding:6px 14px;'
+            'border-radius:6px;background:#7c3aed;color:#fff;'
+            'text-decoration:none;font-weight:500">'
+            'Сгенерировать новый одноразовый пароль'
+            '</a>',
+            url,
+        )
