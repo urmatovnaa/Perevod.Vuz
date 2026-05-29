@@ -70,6 +70,66 @@ class UserCreationTests(TestCase):
         self.assertNotEqual(admin.password, 'Secret123!')
         self.assertTrue(admin.check_password('Secret123!'))
 
+    def test_commission_member_is_staff(self):
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Мария',
+            last_name='Комиссарова',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+        self.assertTrue(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    def test_voter_is_not_staff(self):
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Иван',
+            last_name='Голосующий',
+            role=User.Role.VOTER,
+        )
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    def test_changing_role_syncs_is_staff(self):
+        """Понижение/повышение роли через save() должно перевыставлять is_staff."""
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Анна',
+            last_name='Тестовая',
+            role=User.Role.VOTER,
+        )
+        self.assertFalse(user.is_staff)
+
+        user.role = User.Role.COMMISSION_MEMBER
+        user.save()
+        user.refresh_from_db()
+        self.assertTrue(user.is_staff)
+
+        user.role = User.Role.VOTER
+        user.save()
+        user.refresh_from_db()
+        self.assertFalse(user.is_staff)
+
+    def test_update_fields_without_role_does_not_touch_is_staff(self):
+        """
+        Точечный save(update_fields=[...]) без 'role' не должен дёргать
+        is_staff — иначе сломались бы существующие сценарии типа сброса
+        пароля (см. UserAdmin._reset_password_for): он сохраняет только
+        password и is_temporary_password, и не должен случайно обнулять
+        флаг доступа в админку.
+        """
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Глеб',
+            last_name='Стафф',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+        self.assertTrue(user.is_staff)
+
+        user.set_password('NewPass1234!')
+        user.is_temporary_password = True
+        user.save(update_fields=['password', 'is_temporary_password'])
+        user.refresh_from_db()
+        # is_staff в БД остался прежним — save() не вмешивался,
+        # т.к. 'role' не входит в update_fields.
+        self.assertTrue(user.is_staff)
+
 
 class AuthApiTests(APITestCase):
     def setUp(self):

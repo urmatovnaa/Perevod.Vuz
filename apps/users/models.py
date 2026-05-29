@@ -23,6 +23,10 @@ class User(AbstractUser):
         COMMISSION_MEMBER = 'commission_member', 'Член комиссии'
         VOTER = 'voter', 'Голосующий'
 
+    # Роли, которым полагается доступ в Django-admin (is_staff=True).
+    # Изменения этого множества синхронизируются с БД через save().
+    STAFF_ROLES = frozenset({Role.ADMIN, Role.COMMISSION_MEMBER})
+
     email = models.EmailField('Email', blank=True, null=True, unique=True)
     role = models.CharField(
         'Роль',
@@ -56,3 +60,25 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return self.username
+
+    def save(self, *args, **kwargs):
+        """
+        Синхронизируем `is_staff` с ролью: admin и член комиссии получают
+        доступ в админку, voter — нет. Так невозможно случайно создать
+        члена комиссии без is_staff (например, через shell или REST).
+
+        Если save() вызывается с явным update_fields и роль среди них —
+        дополним список флагом is_staff, чтобы изменение записалось.
+        Если update_fields передан, но роли в нём нет, в is_staff не
+        лезем — это позволяет точечно обновлять password/last_login и т.п.
+        """
+        update_fields = kwargs.get('update_fields')
+        if update_fields is None or 'role' in update_fields:
+            desired_is_staff = self.role in self.STAFF_ROLES
+            if self.role == self.Role.VOTER:
+                self.is_staff = False
+            elif desired_is_staff:
+                self.is_staff = True
+            if update_fields is not None and 'role' in update_fields:
+                kwargs['update_fields'] = list({*update_fields, 'is_staff'})
+        super().save(*args, **kwargs)

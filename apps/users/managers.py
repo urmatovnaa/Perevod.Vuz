@@ -110,6 +110,8 @@ class UserManager(BaseUserManager):
         )
         plain_password = make_random_password(length=10)
 
+        # is_staff не передаём явно: User.save() выставит его из роли —
+        # commission_member получит True, voter — False.
         user = self._create_user(
             username=username,
             email=None,
@@ -118,7 +120,6 @@ class UserManager(BaseUserManager):
             last_name=last_name,
             role=role,
             faculty_id=faculty_id,
-            is_staff=False,
             is_superuser=False,
             is_temporary_password=True,
         )
