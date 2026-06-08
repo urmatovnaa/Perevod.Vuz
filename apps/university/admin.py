@@ -91,7 +91,6 @@ class ProfileAdmin(ModelAdmin):
         """Красиво выводит список выбранных языков через запятую в списке профилей"""
         if not obj.languages:
             return "-"
-        # Создаем словарь для быстрого поиска человекочитаемых названий: {'ru': 'Русский', 'en': 'Английский'}
         choices_dict = dict(Profile.Language.choices)
         return ", ".join([choices_dict.get(lang, lang) for lang in obj.languages])
 
