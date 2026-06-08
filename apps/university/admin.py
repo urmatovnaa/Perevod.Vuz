@@ -1,6 +1,20 @@
+from django import forms
 from django.contrib import admin
-from unfold.admin import ModelAdmin
-from .models import Faculty, Fgos, Potok, Profile, Specialty, StudyForm, EducationLevel, SpecialtyEducationLevel, ProfileStudyForm
+# Импортируем TabularInline из темы unfold, чтобы инлайны не ломали дизайн
+from unfold.admin import ModelAdmin, TabularInline
+from unfold.widgets import UnfoldAdminSelectMultipleWidget
+
+from .models import (
+    EducationLevel,
+    Faculty,
+    Fgos,
+    Potok,
+    Profile,
+    ProfileStudyForm,
+    Specialty,
+    SpecialtyEducationLevel,
+    StudyForm,
+)
 
 
 @admin.register(Faculty)
@@ -21,8 +35,8 @@ class EducationLevelAdmin(ModelAdmin):
     search_fields = ('name',)
 
 
-
-class SpecialtyEducationLevelInline(admin.TabularInline):
+# Изменено наследование на TabularInline из unfold
+class SpecialtyEducationLevelInline(TabularInline):
     """Inline для уровней обучения специальности"""
     model = SpecialtyEducationLevel
     extra = 1
@@ -43,20 +57,40 @@ class FgosAdmin(ModelAdmin):
     search_fields = ('name',)
 
 
-class ProfileStudyFormInline(admin.TabularInline):
+# Изменено наследование на TabularInline из unfold
+class ProfileStudyFormInline(TabularInline):
     """Inline для форм обучения профиля"""
     model = ProfileStudyForm
     extra = 1
     verbose_name = 'форма обучения'
     verbose_name_plural = 'формы обучения'
-    
+
 
 @admin.register(Profile)
 class ProfileAdmin(ModelAdmin):
-    list_display = ('name', 'specialty', 'fgos', 'study_years', 'get_languages_display')
+    # Заменили системный get_languages_display на наш кастомный метод display_languages
+    list_display = ('name', 'specialty', 'fgos', 'study_years', 'display_languages')
     list_filter = ('fgos',)
     search_fields = ('name',)
     inlines = [ProfileStudyFormInline]
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        
+        form.base_fields['languages'] = forms.MultipleChoiceField(
+            choices=Profile.Language.choices,
+            widget=UnfoldAdminSelectMultipleWidget,
+            label='Языки владения',
+            required=False
+        )
+        return form
+
+    @admin.display(description='Языки владения')
+    def display_languages(self, obj):
+        if not obj.languages:
+            return "-"
+        choices_dict = dict(Profile.Language.choices)
+        return ", ".join([choices_dict.get(lang, lang) for lang in obj.languages])
 
 
 @admin.register(Potok)
