@@ -1,6 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.db import models
-from multiselectfield import MultiSelectField
+from django.contrib.postgres.fields import ArrayField
 from apps.university.models import StudyForm
 
 
@@ -16,11 +16,10 @@ class Student(models.Model):
     patronymic = models.CharField('отчество', max_length=255, blank=True)
     snils = models.CharField('СНИЛС', max_length=255, unique=True)
 
-    languages = MultiSelectField(
-        'Языки владения',
-        choices=Language.choices,
-        max_length=20,
-        default=['ru']
+    languages = ArrayField(
+        models.CharField(max_length=10, choices=Language.choices),
+        verbose_name='Языки владения',
+        default=list
     )
 
     class Meta:

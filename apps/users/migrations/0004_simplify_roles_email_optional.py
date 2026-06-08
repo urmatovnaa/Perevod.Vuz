@@ -1,19 +1,23 @@
 from django.db import migrations, models
 
-
 _DEPRECATED_ROLES = ('secretary', 'director', 'mastermind')
 
 
-def normalize_legacy_data(apps, schema_editor):
+def normalize_legacy_roles(apps, schema_editor):
     """
-    Подготовка данных под новые ограничения модели:
-      * Старые роли (secretary/director/mastermind) переводим в voter,
-        иначе AlterField оставит в БД невалидные с точки зрения choices строки.
-      * Временные email вида `*@temporary.bfu.ru`, которые ставила миграция
-        0003, больше не нужны — email теперь опционален и хранится как NULL.
+    Шаг 1: Старые роли переводим в voter ДО изменения choices в AlterField,
+    иначе база выбросит ошибку несоответствия типов.
     """
     User = apps.get_model('users', 'User')
     User.objects.filter(role__in=_DEPRECATED_ROLES).update(role='voter')
+
+
+def normalize_legacy_emails(apps, schema_editor):
+    """
+    Шаг 2: Теперь, когда AlterField уже применился и колонка email в БД 
+    официально поддерживает NULL, мы можем безопасно занулить временные почты.
+    """
+    User = apps.get_model('users', 'User')
     User.objects.filter(email__iendswith='@temporary.bfu.ru').update(email=None)
 
 
@@ -28,7 +32,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunPython(normalize_legacy_data, noop_backward),
+        # 1. Сначала чистим роли (это безопасно делать на старой структуре)
+        migrations.RunPython(normalize_legacy_roles, noop_backward),
+
+        # 2. Переносим AlterField для email наверх! 
+        # База данных снимает ограничение NOT NULL и разрешает хранить NULL.
         migrations.AlterField(
             model_name='user',
             name='email',
@@ -40,6 +48,11 @@ class Migration(migrations.Migration):
                 verbose_name='Email',
             ),
         ),
+
+        # 3. Вот теперь безопасно зануляем временные email-адреса
+        migrations.RunPython(normalize_legacy_emails, noop_backward),
+
+        # Оставшиеся изменения полей (порядок не важен)
         migrations.AlterField(
             model_name='user',
             name='faculty_id',
