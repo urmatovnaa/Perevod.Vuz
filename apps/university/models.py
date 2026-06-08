@@ -1,7 +1,8 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from multiselectfield import MultiSelectField
+from django.contrib.postgres.fields import ArrayField
+
 
 class Faculty(models.Model):
     name = models.CharField('название', max_length=255)
@@ -120,11 +121,10 @@ class Profile(models.Model):
         'года обучения',
         validators=[MinValueValidator(1), MaxValueValidator(10)],
     )
-    languages = MultiSelectField(
-        'Языки преподавания',
-        choices=Language.choices,
-        max_length=128,
-        default='ru'
+    languages = ArrayField(
+        models.CharField(max_length=10, choices=Language.choices),
+        verbose_name='Языки владения',
+        default=list
     )
 
     class Meta:
