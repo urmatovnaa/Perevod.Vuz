@@ -1,5 +1,7 @@
 from django.contrib import admin
+from django import forms
 
+from unfold.widgets import UnfoldAdminSelectMultipleWidget  # Импортируем виджет Unfold
 from unfold.admin import ModelAdmin
 
 from .models import (
@@ -53,12 +55,24 @@ class TransferStudyFormInline(admin.TabularInline):
 class StudentAdmin(ModelAdmin):
     list_display = ('last_name', 'first_name', 'patronymic', 'snils')
     search_fields = ('last_name', 'first_name', 'patronymic', 'snils')
+    
     inlines = [
         StudentCitizenshipInline,
         StudentHistoryInline,
         TransferInline,
     ]
 
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        
+        # Подменяем текстовое поле на красивый мультиселект от Unfold
+        form.base_fields['languages'] = forms.MultipleChoiceField(
+            choices=Student.Language.choices,
+            widget=UnfoldAdminSelectMultipleWidget,
+            label='Языки владения',
+            required=False
+        )
+        return form
 
 @admin.register(Citizenship)
 class CitizenshipAdmin(ModelAdmin):

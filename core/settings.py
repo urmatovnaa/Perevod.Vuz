@@ -53,6 +53,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    # Postgres
+    'django.contrib.postgres',
     # Third-party
     'rest_framework',
     'rest_framework_simplejwt',
@@ -109,12 +111,27 @@ AUTHENTICATION_BACKENDS = [
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
+# Считываем движок из .env, по дефолту оставляя sqlite
+db_engine = os.getenv('DB_ENGINE', 'django.db.backends.sqlite3')
+
 DATABASES = {
     'default': {
-        'ENGINE': os.getenv('DB_ENGINE', 'django.db.backends.sqlite3'),
-        'NAME': BASE_DIR / os.getenv('DB_NAME', 'db.sqlite3'),
+        'ENGINE': db_engine,
     }
 }
+
+# Если в .env указан PostgreSQL, собираем полноценный словарь настроек
+if 'postgresql' in db_engine:
+    DATABASES['default'].update({
+        'NAME': os.getenv('DB_NAME', 'postgres'),
+        'USER': os.getenv('DB_USER', 'postgres'),
+        'PASSWORD': os.getenv('DB_PASSWORD', ''),
+        'HOST': os.getenv('DB_HOST', '127.0.0.1'),
+        'PORT': os.getenv('DB_PORT', '5432'),
+    })
+else:
+    # Иначе (если это SQLite) используем привычный путь к файлу db.sqlite3
+    DATABASES['default']['NAME'] = BASE_DIR / os.getenv('DB_NAME', 'db.sqlite3')
 
 
 # Password validation
