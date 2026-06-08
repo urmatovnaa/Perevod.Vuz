@@ -77,7 +77,6 @@ class ProfileAdmin(ModelAdmin):
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
         
-        # Подменяем текстовое поле на красивый мультиселект от Unfold
         form.base_fields['languages'] = forms.MultipleChoiceField(
             choices=Profile.Language.choices,
             widget=UnfoldAdminSelectMultipleWidget,
@@ -88,7 +87,6 @@ class ProfileAdmin(ModelAdmin):
 
     @admin.display(description='Языки владения')
     def display_languages(self, obj):
-        """Красиво выводит список выбранных языков через запятую в списке профилей"""
         if not obj.languages:
             return "-"
         choices_dict = dict(Profile.Language.choices)

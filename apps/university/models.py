@@ -17,6 +17,7 @@ class Faculty(models.Model):
         return self.name
 
 
+
 class StudyForm(models.Model):
     name = models.CharField('название', max_length=255)
 
