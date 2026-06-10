@@ -74,11 +74,14 @@ class Vote(models.Model):
     class Meta:
         verbose_name = 'Голос'
         verbose_name_plural = 'Голоса'
-        unique_together = [['application_number', 'user']]
-        ordering = ['-application_number', 'user__username']
+        unique_together = [['application', 'user']]
+        ordering = ['-application__reg_number', 'user__username']
     
-    application_number = models.IntegerField(
-        'Номер заявки',
+    application = models.ForeignKey(
+        'applications.Application',
+        on_delete=models.CASCADE,
+        related_name='votes',
+        verbose_name='Заявка',
     )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -93,4 +96,4 @@ class Vote(models.Model):
     
     def __str__(self) -> str:
         decision_text = 'За' if self.decision else 'Против'
-        return f"Заявка #{self.application_number}: {self.user.username} - {decision_text}"
+        return f"Заявка #{self.application.reg_number}: {self.user.username} - {decision_text}"

@@ -80,11 +80,13 @@ class Application(models.Model):
         related_name='potok_applications',
         verbose_name='Поток',
     )
-    voting_session = models.IntegerField(
+    voting_session = models.ForeignKey(
+        'voting.VotingSession',
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
+        related_name='session_applications',
         verbose_name='Сессия голосования',
-        help_text='Заглушка, свяжем позже.',
     )
 
     class Meta:
