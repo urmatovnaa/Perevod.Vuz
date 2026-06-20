@@ -28,11 +28,14 @@ class ApplicationAdmin(ModelAdmin):
         'academic_difference',
         'priority',
         'status',
-        'verdict',  # Вывела вердикт, чтобы сразу видеть решение
+        'verdict',
+        'votes_for',
+        'votes_against',
+        'is_voting_completed',
         'potok',
     )
     
-    list_filter = ('type_application', 'financial_form', 'status', 'potok')
+    list_filter = ('type_application', 'financial_form', 'status', 'potok', 'is_voting_completed')
     search_fields = ('reg_number', 'student__last_name', 'student__first_name')
     inlines = [GradesInline, BenefitInline]
 
@@ -45,6 +48,10 @@ class ApplicationAdmin(ModelAdmin):
         }),
         ('Документы и примечания ПК', {
             'fields': ('minor_documents', 'comm_student')
+        }),
+        ('Результаты голосования', {
+            'fields': ('votes_for', 'votes_against', 'is_voting_completed'),
+            'classes': ('collapse',),
         }),
         ('Статус и Вердикт комиссии', {
             'fields': ('status', 'verdict', 'comm_verdict'),
@@ -80,7 +87,7 @@ class ApplicationAdmin(ModelAdmin):
             # а рядовой секретарь (is_superuser=False) — только смотреть.
             if not request.user.is_superuser and getattr(request.user, 'role', None) != 'mastermind':
                 return ('status', 'verdict', 'comm_verdict', 'voting_session')
-            return ('voting_session',)  # Для админов скрыта только заглушка сессии
+            return ()  # Для админов скрыта только заглушка сессии
         return super().get_readonly_fields(request, obj)
 
     def save_model(self, request, obj, form, change):
