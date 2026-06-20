@@ -3,6 +3,50 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from multiselectfield import MultiSelectField
 
+class Language(models.Model):
+    """Модель для языков"""
+    name = models.CharField('Название', max_length=255)
+    code = models.CharField('Код', max_length=10, unique=True)
+
+    class Meta:
+        verbose_name = 'Язык'
+        verbose_name_plural = 'Языки'
+        ordering = ['name']
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class ProfileLanguage(models.Model):
+    """Связь профиля с языками"""
+    
+    profile = models.ForeignKey(
+        'Profile',
+        on_delete=models.CASCADE,
+        related_name='profile_languages',
+        verbose_name='профиль',
+    )
+    language = models.ForeignKey(
+        'Language',
+        on_delete=models.CASCADE,
+        related_name='profile_languages',
+        verbose_name='язык',
+    )
+
+    class Meta:
+        verbose_name = 'язык профиля'
+        verbose_name_plural = 'языки профиля'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['profile', 'language'],
+                name='university_profilelanguage_profile_language_unique',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.profile} — {self.language}'
+
+
 class Faculty(models.Model):
     name = models.CharField('название', max_length=255)
     dean_last_name = models.CharField('фамилия декана', max_length=255)
@@ -97,12 +141,6 @@ class Fgos(models.Model):
 
 
 class Profile(models.Model):
-    class Language(models.TextChoices):
-        RUSSIAN = 'ru', 'Русский'
-        ENGLISH = 'en', 'Английский'
-        DEUTCH = 'de', 'Немецкий'
-        OTHER = 'other', 'Другой'
-        
     specialty = models.ForeignKey(
         Specialty,
         on_delete=models.CASCADE,
@@ -120,6 +158,7 @@ class Profile(models.Model):
         'года обучения',
         validators=[MinValueValidator(1), MaxValueValidator(10)],
     )
+<<<<<<< Updated upstream
     languages = MultiSelectField(
         'Языки преподавания',
         choices=Language.choices,
@@ -127,6 +166,9 @@ class Profile(models.Model):
         default='ru'
     )
 
+=======
+    
+>>>>>>> Stashed changes
     class Meta:
         verbose_name = 'профиль'
         verbose_name_plural = 'профили'

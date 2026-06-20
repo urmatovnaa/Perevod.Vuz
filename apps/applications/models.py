@@ -21,6 +21,26 @@ class Application(models.Model):
         REJECT = 'reject', 'Отказать'
         OTHER = 'other', 'Другое'
 
+
+    votes_for = models.PositiveSmallIntegerField(
+        'Голосов ЗА',
+        default=0,
+        blank=True,
+        help_text='Заполняется автоматически при голосовании'
+    )
+    votes_against = models.PositiveSmallIntegerField(
+        'Голосов ПРОТИВ',
+        default=0,
+        blank=True,
+        help_text='Заполняется автоматически при голосовании'
+    )
+    is_voting_completed = models.BooleanField(
+        'Голосование завершено',
+        default=False,
+        help_text='True, если все эксперты проголосовали'
+    )
+    
+
     reg_number = models.CharField(
         max_length=100,
         unique=True,
@@ -80,12 +100,23 @@ class Application(models.Model):
         related_name='potok_applications',
         verbose_name='Поток',
     )
+<<<<<<< Updated upstream
     voting_session = models.IntegerField(
+=======
+    '''
+    voting_session = models.ForeignKey(
+        'voting.VotingSession',
+        on_delete=models.SET_NULL,
+>>>>>>> Stashed changes
         null=True,
         blank=True,
         verbose_name='Сессия голосования',
+<<<<<<< Updated upstream
         help_text='Заглушка, свяжем позже.',
     )
+=======
+    )'''
+>>>>>>> Stashed changes
 
     class Meta:
         verbose_name = 'заявка на перевод'

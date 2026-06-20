@@ -1,6 +1,11 @@
 from django.contrib import admin
 
+<<<<<<< Updated upstream
 from unfold.admin import ModelAdmin
+=======
+from unfold.widgets import UnfoldAdminSelectMultipleWidget  # Импортируем виджет Unfold
+from unfold.admin import ModelAdmin, TabularInline
+>>>>>>> Stashed changes
 
 from .models import (
     Citizenship,
@@ -11,9 +16,19 @@ from .models import (
     Transfer,
     University,
     TransferStudyForm,
+    StudentLanguage,
 )
 
-class StudentCitizenshipInline(admin.StackedInline):
+
+class StudentLanguageInline(TabularInline):
+    """Inline для языков студента (аналог StudentCitizenshipInline)"""
+    model = StudentLanguage
+    extra = 1
+    verbose_name = 'язык'
+    verbose_name_plural = 'языки'
+
+
+class StudentCitizenshipInline(TabularInline):
     """Inline для гражданств студента"""
     model = StudentCitizenship
     extra = 1
@@ -21,7 +36,7 @@ class StudentCitizenshipInline(admin.StackedInline):
     verbose_name_plural = 'гражданства'
 
 
-class StudentHistoryInline(admin.StackedInline):
+class StudentHistoryInline(TabularInline):
     """Inline для истории студента"""
     model = StudentHistory
     extra = 1
@@ -30,7 +45,7 @@ class StudentHistoryInline(admin.StackedInline):
     fields = ('event_type', 'date', 'document', 'reason', 'status_reason')
 
 
-class TransferInline(admin.StackedInline):
+class TransferInline(TabularInline):
     """Inline для переводов студента"""
     model = Transfer
     extra = 1
@@ -57,9 +72,13 @@ class StudentAdmin(ModelAdmin):
         StudentCitizenshipInline,
         StudentHistoryInline,
         TransferInline,
+        StudentLanguageInline,
     ]
 
+<<<<<<< Updated upstream
 
+=======
+>>>>>>> Stashed changes
 @admin.register(Citizenship)
 class CitizenshipAdmin(ModelAdmin):
     search_fields = ('name',)

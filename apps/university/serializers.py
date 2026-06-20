@@ -10,7 +10,25 @@ from .models import (
     EducationLevel,
     SpecialtyEducationLevel,
     ProfileStudyForm,
+    Language,
+    ProfileLanguage,
 )
+
+
+class LanguageSerializer(serializers.ModelSerializer):
+    """Сериализатор для языков"""
+    class Meta:
+        model = Language
+        fields = '__all__'
+
+
+class ProfileLanguageSerializer(serializers.ModelSerializer):
+    """Сериализатор для связи профиль-язык"""
+    language_name = serializers.CharField(source='language.name', read_only=True)
+    
+    class Meta:
+        model = ProfileLanguage
+        fields = '__all__'
 
 
 class StudyFormSerializer(serializers.ModelSerializer):
@@ -73,8 +91,12 @@ class ProfileSerializer(serializers.ModelSerializer):
     specialty_code = serializers.CharField(source='specialty.specialty_code', read_only=True)
     fgos_name = serializers.CharField(source='fgos.name', read_only=True)
     study_forms = serializers.SlugRelatedField(source='profile_study_forms', slug_field='study_form__name')
-    languages_display = serializers.SerializerMethodField()
-    languages_list = serializers.ListField(source='languages', read_only=True)
+    languages = serializers.SlugRelatedField(
+        source='profile_languages',
+        many=True,
+        read_only=True,
+        slug_field='language__name'
+    )
 
     class Meta:
         model = Profile
@@ -83,9 +105,6 @@ class ProfileSerializer(serializers.ModelSerializer):
     def get_study_forms(self, obj: Profile):
         forms = obj.profile_study_forms.all()
         return ProfileStudyFormSerializer(forms, many=True).data
-
-    def get_languages_display(self, obj: Profile) -> str:
-        return obj.get_languages_display()
 
 
 class PotokSerializer(serializers.ModelSerializer):

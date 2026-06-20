@@ -11,6 +11,7 @@ from .models import (
     Transfer,
     University,
     TransferStudyForm,
+    StudentLanguage
 )
 from .serializers import (
     CitizenshipSerializer,
@@ -21,6 +22,7 @@ from .serializers import (
     TransferSerializer,
     UniversitySerializer,
     TransferStudyFormSerializer,
+    StudentLanguageSerializer, 
 )
 
 
@@ -35,8 +37,16 @@ class StudentViewSet(viewsets.ModelViewSet):
     'student_citizenships__citizenship',
     'transfers__university',
     'transfers__specialty',
-    'transfers__transfer_study_forms__study_form')
+    'transfers__transfer_study_forms__study_form',
+    'student_languages__language',
+    )
     serializer_class = StudentSerializer
+
+
+class StudentLanguageViewSet(viewsets.ModelViewSet):
+    """CRUD для языков студента (аналог StudentCitizenshipViewSet)"""
+    queryset = StudentLanguage.objects.all()
+    serializer_class = StudentLanguageSerializer
 
 
 class CitizenshipViewSet(viewsets.ModelViewSet):

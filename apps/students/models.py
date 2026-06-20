@@ -1,21 +1,51 @@
 from django.core.exceptions import ValidationError
 from django.db import models
+<<<<<<< Updated upstream
 from multiselectfield import MultiSelectField
 from apps.university.models import StudyForm
+=======
+from django.contrib.postgres.fields import ArrayField
+from apps.university.models import StudyForm, Language
+
+
+class StudentLanguage(models.Model):
+    """Связь студента с языками (аналог StudentCitizenship)"""
+    
+    student = models.ForeignKey(
+        'Student',
+        on_delete=models.CASCADE,
+        related_name='student_languages',
+        verbose_name='студент',
+    )
+    language = models.ForeignKey(
+        'university.Language',
+        on_delete=models.CASCADE,
+        related_name='student_languages',
+        verbose_name='язык',
+    )
+
+    class Meta:
+        verbose_name = 'язык студента'
+        verbose_name_plural = 'языки студента'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['student', 'language'],
+                name='students_studentlanguage_student_language_unique',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.student} — {self.language}'
+>>>>>>> Stashed changes
 
 
 class Student(models.Model):
-    class Language(models.TextChoices):
-        RUSSIAN = 'ru', 'Русский'
-        ENGLISH = 'en', 'Английский'
-        DEUTCH = 'de', 'Немецкий'
-        OTHER = 'other', 'Другой'
-        
     last_name = models.CharField('фамилия', max_length=255)
     first_name = models.CharField('имя', max_length=255)
     patronymic = models.CharField('отчество', max_length=255, blank=True)
     snils = models.CharField('СНИЛС', max_length=255, unique=True)
 
+<<<<<<< Updated upstream
     languages = MultiSelectField(
         'Языки владения',
         choices=Language.choices,
@@ -23,6 +53,8 @@ class Student(models.Model):
         default=['ru']
     )
 
+=======
+>>>>>>> Stashed changes
     class Meta:
         verbose_name = 'студент'
         verbose_name_plural = 'студенты'

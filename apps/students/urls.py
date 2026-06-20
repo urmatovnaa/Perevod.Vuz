@@ -10,12 +10,14 @@ from .views import (
     UniversityViewSet,
     StudyFormViewSet,
     TransferStudyFormViewSet,
+    StudentLanguageViewSet,
 )
 
 router = DefaultRouter()
 router.register('students', StudentViewSet)
 router.register('citizenships', CitizenshipViewSet)
 router.register('student-citizenships', StudentCitizenshipViewSet)
+router.register('student-languages', StudentLanguageViewSet)
 router.register('event-types', EventTypeViewSet)
 router.register('student-history', StudentHistoryViewSet)
 router.register('universities', UniversityViewSet)

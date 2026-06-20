@@ -10,7 +10,25 @@ from .models import (
     Transfer,
     University,
     TransferStudyForm,
+    StudentLanguage,
 )
+from apps.university.models import Language
+
+
+class LanguageSerializer(serializers.ModelSerializer):
+    """Сериализатор для языков"""
+    class Meta:
+        model = Language
+        fields = '__all__'
+
+
+class StudentLanguageSerializer(serializers.ModelSerializer):
+    """Сериализатор для связи студент-язык (аналог StudentCitizenshipSerializer)"""
+    language_name = serializers.CharField(source='language.name', read_only=True)
+    
+    class Meta:
+        model = StudentLanguage
+        fields = '__all__'
 
 
 class StudyFormSerializer(serializers.ModelSerializer):
@@ -90,12 +108,13 @@ class StudentSerializer(serializers.ModelSerializer):
         slug_field='citizenship__name'
     )
     transfers = TransferSerializer(many=True, read_only=True)
-    languages_display = serializers.SerializerMethodField()
-    languages_list = serializers.ListField(source='languages', read_only=True)
+    languages = serializers.SlugRelatedField(
+        source='student_languages',
+        many=True,
+        read_only=True,
+        slug_field='language__name'
+    )
 
     class Meta:
         model = Student
         fields = '__all__'
-        
-    def get_languages_display(self, obj: Student) -> str:
-        return obj.get_languages_display()

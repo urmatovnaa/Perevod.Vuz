@@ -1,6 +1,41 @@
 from django.contrib import admin
+<<<<<<< Updated upstream
 from unfold.admin import ModelAdmin
 from .models import Faculty, Fgos, Potok, Profile, Specialty, StudyForm, EducationLevel, SpecialtyEducationLevel, ProfileStudyForm
+=======
+# Импортируем TabularInline из темы unfold, чтобы инлайны не ломали дизайн
+from unfold.admin import ModelAdmin, TabularInline
+from unfold.widgets import UnfoldAdminSelectMultipleWidget
+
+from .models import (
+    EducationLevel,
+    Faculty,
+    Fgos,
+    Potok,
+    Profile,
+    ProfileStudyForm,
+    Specialty,
+    SpecialtyEducationLevel,
+    StudyForm,
+    Language,
+    ProfileLanguage,
+)
+>>>>>>> Stashed changes
+
+
+@admin.register(Language)
+class LanguageAdmin(ModelAdmin):
+    """Админка для языков (аналог CitizenshipAdmin)"""
+    search_fields = ('name',)
+    list_display = ('name', 'code')
+
+
+class ProfileLanguageInline(TabularInline):
+    """Inline для языков профиля (аналог ProfileStudyFormInline)"""
+    model = ProfileLanguage
+    extra = 1
+    verbose_name = 'язык'
+    verbose_name_plural = 'языки'
 
 
 @admin.register(Faculty)
@@ -53,10 +88,19 @@ class ProfileStudyFormInline(admin.TabularInline):
 
 @admin.register(Profile)
 class ProfileAdmin(ModelAdmin):
+<<<<<<< Updated upstream
     list_display = ('name', 'specialty', 'fgos', 'study_years', 'get_languages_display')
     list_filter = ('fgos',)
     search_fields = ('name',)
     inlines = [ProfileStudyFormInline]
+=======
+    # Заменили системный get_languages_display на наш кастомный метод display_languages
+    list_display = ('name', 'specialty', 'fgos', 'study_years')
+    list_filter = ('fgos',)
+    search_fields = ('name',)
+    inlines = [ProfileStudyFormInline,
+               ProfileLanguageInline, ]
+>>>>>>> Stashed changes
 
 
 @admin.register(Potok)
