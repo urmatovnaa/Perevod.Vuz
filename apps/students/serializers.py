@@ -1,101 +1,104 @@
 from rest_framework import serializers
-from apps.university.models import StudyForm
-
-from .models import (
-    Citizenship,
-    EventType,
-    Student,
-    StudentCitizenship,
-    StudentHistory,
-    Transfer,
-    University,
-    TransferStudyForm,
-)
+from django.db import transaction
+from .models import Student, Citizenship, StudentCitizenship, EventType, StudentHistory
 
 
-class StudyFormSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = StudyForm
-        fields = '__all__'
-
-
-class EventTypeSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = EventType
-        fields = '__all__'
-
-
-class CitizenshipSerializer(serializers.ModelSerializer):
+class CitizenshipLookupSerializer(serializers.ModelSerializer):
+    """Простой сериализатор для вывода списка стран в выпадающих списках (Select)"""
     class Meta:
         model = Citizenship
-        fields = '__all__'
+        fields = ['id', 'name']
 
 
-class StudentHistorySerializer(serializers.ModelSerializer):
+class EventTypeLookupSerializer(serializers.ModelSerializer):
+    """Простой сериализатор для вывода типов событий в выпадающих списках (Select)"""
+    class Meta:
+        model = EventType
+        fields = ['id', 'name']
+
+
+class StudentHistoryReadSerializer(serializers.ModelSerializer):
+    """Для отображения истории внутри полной карточки студента (с текстом типа события)"""
     event_type_name = serializers.CharField(source='event_type.name', read_only=True)
+    status_reason_display = serializers.CharField(source='get_status_reason_display', read_only=True)
 
     class Meta:
         model = StudentHistory
-        fields = '__all__'
+        fields = ['id', 'event_type_name', 'date', 'document', 'reason', 'status_reason', 'status_reason_display']
 
 
-class UniversitySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = University
-        fields = '__all__'
-
-
-class TransferStudyFormSerializer(serializers.ModelSerializer):
-    study_form_name = serializers.CharField(source='study_form.name', read_only=True)
-    transfer_info = serializers.CharField(source='transfer.__str__', read_only=True)
-
-    class Meta:
-        model = TransferStudyForm
-        fields = '__all__'
-
-
-class TransferSerializer(serializers.ModelSerializer):
-    university_name = serializers.CharField(source='university.name', read_only=True)
-    specialty_code = serializers.CharField(source='specialty.specialty_code', read_only=True)
-    specialty_name = serializers.CharField(source='specialty.name', read_only=True)
-    study_forms = serializers.SlugRelatedField(
-        source='transfer_study_forms',
-        many=True,
-        read_only=True,
-        slug_field='study_form__name')
-    
-    class Meta:
-        model = Transfer
-        fields = '__all__'
-
-    def get_study_forms(self, obj: Transfer):
-        forms = obj.transfer_study_forms.all()
-        return TransferStudyFormSerializer(forms, many=True).data
-
-
-class StudentCitizenshipSerializer(serializers.ModelSerializer):
+class StudentCitizenshipReadSerializer(serializers.ModelSerializer):
+    """Для отображения гражданств внутри полной карточки студента"""
     citizenship_name = serializers.CharField(source='citizenship.name', read_only=True)
 
     class Meta:
         model = StudentCitizenship
-        fields = '__all__'
+        fields = ['id', 'citizenship_id', 'citizenship_name']
 
 
-class StudentSerializer(serializers.ModelSerializer):
-    history = StudentHistorySerializer(many=True, read_only=True)
-    citizenships = serializers.SlugRelatedField(
-        source='student_citizenships',
-        many=True,
-        read_only=True,
-        slug_field='citizenship__name'
-    )
-    transfers = TransferSerializer(many=True, read_only=True)
-    languages_display = serializers.SerializerMethodField()
-    languages_list = serializers.ListField(source='languages', read_only=True)
+class StudentHistoryCreateSerializer(serializers.ModelSerializer):
+    """Для добавления записей истории при создании/редактировании студента"""
+    class Meta:
+        model = StudentHistory
+        fields = ['event_type', 'date', 'document', 'reason', 'status_reason']
+
+
+class StudentListSerializer(serializers.ModelSerializer):
+    """'Легкий' сериализатор для общего списка студентов (для таблицы на фронте)"""
+    class Meta:
+        model = Student
+        fields = ['id', 'last_name', 'first_name', 'patronymic', 'snils']
+
+
+class StudentDetailSerializer(serializers.ModelSerializer):
+    """Полная детальная карточка студента (только для чтения / GET-запросов)"""
+    history = StudentHistoryReadSerializer(many=True, read_only=True)
+    student_citizenships = StudentCitizenshipReadSerializer(many=True, read_only=True)
+    languages_display = serializers.ListField(child=serializers.CharField(), source='languages')
 
     class Meta:
         model = Student
-        fields = '__all__'
+        fields = [
+            'id', 'last_name', 'first_name', 'patronymic', 
+            'snils', 'languages_display', 'student_citizenships', 'history'
+        ]
+
+
+class StudentCreateUpdateSerializer(serializers.ModelSerializer):
+    """Мощный сериализатор для создания и изменения студента через кастомную админку фронтенда"""
+    
+    citizenship_ids = serializers.PrimaryKeyRelatedField(
+        queryset=Citizenship.objects.all(),
+        many=True,
+        write_only=True,
+        source='citizenships'
+    )
+    
+    history_records = StudentHistoryCreateSerializer(many=True, write_only=True, required=False)
+
+    class Meta:
+        model = Student
+        fields = ['last_name', 'first_name', 'patronymic', 'snils', 'languages', 'citizenship_ids', 'history_records']
+
+    def create(self, validated_data):
+        history_data = validated_data.pop('history_records', [])
         
-    def get_languages_display(self, obj: Student) -> str:
-        return obj.get_languages_display()
+        with transaction.atomic():
+            student = super().create(validated_data)
+            
+            for history_item in history_data:
+                StudentHistory.objects.create(student=student, **history_item)
+                
+            return student
+
+    def update(self, instance, validated_data):
+        history_data = validated_data.pop('history_records', None)
+        
+        with transaction.atomic():
+            student = super().update(instance, validated_data)
+            
+            if history_data is not None:
+                for history_item in history_data:
+                    StudentHistory.objects.create(student=student, **history_item)
+                    
+            return student

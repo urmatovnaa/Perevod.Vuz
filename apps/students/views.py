@@ -1,74 +1,59 @@
-from rest_framework import viewsets
-from apps.university.models import StudyForm
-from apps.university.serializers import StudyFormSerializer
+from rest_framework import viewsets, mixins
+from rest_framework.permissions import IsAuthenticated
 
 from .models import (
     Citizenship,
     EventType,
     Student,
-    StudentCitizenship,
-    StudentHistory,
-    Transfer,
-    University,
-    TransferStudyForm,
 )
 from .serializers import (
-    CitizenshipSerializer,
-    EventTypeSerializer,
-    StudentCitizenshipSerializer,
-    StudentHistorySerializer,
-    StudentSerializer,
-    TransferSerializer,
-    UniversitySerializer,
-    TransferStudyFormSerializer,
+    CitizenshipLookupSerializer,
+    EventTypeLookupSerializer,
+    StudentCreateUpdateSerializer,
+    StudentDetailSerializer,
+    StudentListSerializer,
 )
 
 
-class StudyFormViewSet(viewsets.ModelViewSet):
-    queryset = StudyForm.objects.all()
-    serializer_class = StudyFormSerializer
-    
-
 class StudentViewSet(viewsets.ModelViewSet):
+    """
+    Основной контур для работы со студентами кастомной админки.
+    Предоставляет CRUD: список (GET), карточка (GET), создание (POST), обновление (PUT/PATCH), удаление (DELETE).
+    """
     queryset = Student.objects.all().prefetch_related(
-    'history__event_type',
-    'student_citizenships__citizenship',
-    'transfers__university',
-    'transfers__specialty',
-    'transfers__transfer_study_forms__study_form')
-    serializer_class = StudentSerializer
-
-
-class CitizenshipViewSet(viewsets.ModelViewSet):
-    queryset = Citizenship.objects.all()
-    serializer_class = CitizenshipSerializer
-
-
-class StudentCitizenshipViewSet(viewsets.ModelViewSet):
-    queryset = StudentCitizenship.objects.all()
-    serializer_class = StudentCitizenshipSerializer
-
-
-class EventTypeViewSet(viewsets.ModelViewSet):
-    queryset = EventType.objects.all()
-    serializer_class = EventTypeSerializer
-
-
-class StudentHistoryViewSet(viewsets.ModelViewSet):
-    queryset = StudentHistory.objects.all()
-    serializer_class = StudentHistorySerializer
-
-
-class UniversityViewSet(viewsets.ModelViewSet):
-    queryset = University.objects.all()
-    serializer_class = UniversitySerializer
-
-
-class TransferViewSet(viewsets.ModelViewSet):
-    queryset = Transfer.objects.all().select_related('university', 'specialty').prefetch_related('transfer_study_forms__study_form')
-    serializer_class = TransferSerializer
+        'history__event_type',
+        'student_citizenships__citizenship'
+    ).order_by('last_name', 'first_name')
     
+    permission_classes = [IsAuthenticated]
 
-class TransferStudyFormViewSet(viewsets.ModelViewSet):
-    queryset = TransferStudyForm.objects.all()
-    serializer_class = TransferStudyFormSerializer
+    def get_serializer_class(self):
+        """Динамически переключаем сериализаторы под разные задачи фронтенда"""
+        if self.action == 'retrieve':
+            return StudentDetailSerializer
+        
+        if self.action in ['create', 'update', 'partial_update']:
+            return StudentCreateUpdateSerializer
+        
+        return StudentListSerializer
+
+
+class CitizenshipViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
+    """
+    Эндпоинт для справочника гражданств:
+    - GET /api/v1/citizenships/ — отдает список стран для выпадающего списка (Select)
+    - POST /api/v1/citizenships/ — позволяет оператору ПК создать новую страну прямо с фронта, если её нет в списке
+    """
+    queryset = Citizenship.objects.all().order_by('name')
+    serializer_class = CitizenshipLookupSerializer
+    permission_classes = [IsAuthenticated]
+
+
+class EventTypeViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Эндпоинт только для чтения справочника типов событий в истории:
+    - GET /api/v1/event-types/ — наполняет выпадающий список (например: "Отчисление", "Восстановление")
+    """
+    queryset = EventType.objects.all().order_by('name')
+    serializer_class = EventTypeLookupSerializer
+    permission_classes = [IsAuthenticated]
