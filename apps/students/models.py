@@ -1,7 +1,5 @@
-from django.core.exceptions import ValidationError
 from django.db import models
 from django.contrib.postgres.fields import ArrayField
-from apps.university.models import StudyForm, University
 
 
 class Student(models.Model):

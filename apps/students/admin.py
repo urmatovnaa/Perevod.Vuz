@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib import admin
 from unfold.admin import ModelAdmin, StackedInline, TabularInline
-from unfold.widgets import UnfoldAdminSelectMultipleWidget  # Красивый мультиселект от Unfold
+from unfold.widgets import UnfoldAdminSelectMultipleWidget
 
 from .models import (
     Citizenship,
