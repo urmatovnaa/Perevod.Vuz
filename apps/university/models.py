@@ -3,6 +3,17 @@ from django.db import models
 from django.contrib.postgres.fields import ArrayField
 
 
+class University(models.Model):
+    name = models.CharField('название', max_length=255)
+
+    class Meta:
+        verbose_name = 'университет'
+        verbose_name_plural = 'университеты'
+
+    def __str__(self) -> str:
+        return self.name
+    
+
 class Faculty(models.Model):
     name = models.CharField('название', max_length=255)
     dean_last_name = models.CharField('фамилия декана', max_length=255)

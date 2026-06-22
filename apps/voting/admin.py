@@ -27,8 +27,8 @@ class VotingMemberAdmin(admin.ModelAdmin):
 
 @admin.register(Vote)
 class VoteAdmin(admin.ModelAdmin):
-    list_display = ('id', 'application_number', 'user', 'decision')
+    list_display = ('id', 'application__reg_number', 'user', 'decision')
     list_filter = ('decision', 'user__role')
-    search_fields = ('application_number', 'user__username', 'user__email')
+    search_fields = ('application__reg_number', 'user__username', 'user__email')
     list_editable = ('decision',)
     raw_id_fields = ('user',)

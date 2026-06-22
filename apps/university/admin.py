@@ -1,6 +1,5 @@
 from django import forms
 from django.contrib import admin
-# Импортируем TabularInline из темы unfold, чтобы инлайны не ломали дизайн
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.widgets import UnfoldAdminSelectMultipleWidget
 
@@ -14,6 +13,7 @@ from .models import (
     Specialty,
     SpecialtyEducationLevel,
     StudyForm,
+    University
 )
 
 
@@ -97,3 +97,8 @@ class ProfileAdmin(ModelAdmin):
 class PotokAdmin(ModelAdmin):
     list_display = ('name', 'profile', 'budget_places', 'paid_places')
     list_filter = ('profile',)
+
+
+@admin.register(University)
+class UniversityAdmin(ModelAdmin):
+    search_fields = ('name',)

@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.contrib.postgres.fields import ArrayField
-from apps.university.models import StudyForm
+from apps.university.models import StudyForm, University
 
 
 class Student(models.Model):
@@ -108,17 +108,6 @@ class StudentHistory(models.Model):
 
     def __str__(self) -> str:
         return f'{self.student} — {self.event_type} ({self.date})'
-
-
-class University(models.Model):
-    name = models.CharField('название', max_length=255)
-
-    class Meta:
-        verbose_name = 'университет'
-        verbose_name_plural = 'университеты'
-
-    def __str__(self) -> str:
-        return self.name
 
 
 class Transfer(models.Model):
