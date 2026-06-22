@@ -158,3 +158,38 @@ class Benefit(models.Model):
 
     def __str__(self) -> str:
         return f'{self.type} ({self.application.reg_number})'
+
+
+class Transfer(models.Model):
+    application = models.OneToOneField(
+        Application,
+        on_delete=models.CASCADE,
+        related_name='transfer_info',
+        verbose_name='Заявка',
+    )
+    university = models.ForeignKey(
+        'university.University',
+        on_delete=models.PROTECT,
+        related_name='transfers',
+        verbose_name='университет',
+    )
+    specialty = models.ForeignKey(
+        'university.Specialty',
+        on_delete=models.PROTECT,
+        related_name='transfers',
+        verbose_name='специальность',
+    )
+    profile = models.CharField('профиль', max_length=255)
+    study_form = models.ForeignKey(
+        'university.StudyForm',
+        on_delete=models.PROTECT,
+        related_name='transfers',
+        verbose_name='форма обучения',
+    )
+
+    class Meta:
+        verbose_name = 'Откуда переводитс..'
+        verbose_name_plural = ''
+
+    def __str__(self) -> str:
+        return f'{self.student} → {self.university}'

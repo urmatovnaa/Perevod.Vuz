@@ -1,8 +1,7 @@
-from django.contrib import admin
 from django import forms
-
-from unfold.widgets import UnfoldAdminSelectMultipleWidget  # Импортируем виджет Unfold
-from unfold.admin import ModelAdmin
+from django.contrib import admin
+from unfold.admin import ModelAdmin, StackedInline, TabularInline
+from unfold.widgets import UnfoldAdminSelectMultipleWidget  # Красивый мультиселект от Unfold
 
 from .models import (
     Citizenship,
@@ -10,74 +9,61 @@ from .models import (
     Student,
     StudentCitizenship,
     StudentHistory,
-    Transfer,
-    TransferStudyForm,
 )
 
-class StudentCitizenshipInline(admin.StackedInline):
-    """Inline для гражданств студента"""
+
+class StudentCitizenshipInline(TabularInline):
+    """Inline для гражданств студента (в виде компактной таблицы)"""
+
     model = StudentCitizenship
     extra = 1
-    verbose_name = 'гражданство'
-    verbose_name_plural = 'гражданства'
+    verbose_name = "гражданство"
+    verbose_name_plural = "гражданства"
 
 
-class StudentHistoryInline(admin.StackedInline):
-    """Inline для истории студента"""
+class StudentHistoryInline(StackedInline):
+    """Inline для истории студента (блоками друг под другом)"""
+
     model = StudentHistory
     extra = 1
-    verbose_name = 'запись в истории'
-    verbose_name_plural = 'история студента'
-    fields = ('event_type', 'date', 'document', 'reason', 'status_reason')
-
-
-class TransferInline(admin.StackedInline):
-    """Inline для переводов студента"""
-    model = Transfer
-    extra = 1
-    verbose_name = 'перевод'
-    verbose_name_plural = 'переводы'
-    fields = ('university', 'specialty', 'profile')
-    show_change_link = True
-
-
-class TransferStudyFormInline(admin.TabularInline):
-    """Inline для форм обучения перевода"""
-    model = TransferStudyForm
-    extra = 1
-    verbose_name = 'форма обучения'
-    verbose_name_plural = 'формы обучения'
-
+    verbose_name = "запись в истории"
+    verbose_name_plural = "история студента"
+    fields = ("event_type", "date", "document", "reason", "status_reason")
 
 
 @admin.register(Student)
 class StudentAdmin(ModelAdmin):
-    list_display = ('last_name', 'first_name', 'patronymic', 'snils')
-    search_fields = ('last_name', 'first_name', 'patronymic', 'snils')
-    
+    list_display = ("last_name", "first_name", "patronymic", "get_snils_display")
+    search_fields = ("last_name", "first_name", "patronymic", "snils")
+    list_filter = ("languages", "citizenships")
+
     inlines = [
         StudentCitizenshipInline,
         StudentHistoryInline,
-        TransferInline,
     ]
+
+    @admin.display(description="СНИЛС")
+    def get_snils_display(self, obj):
+        """Красивое отображение СНИЛС, если он пустой (для иностранцев)"""
+        return obj.snils if obj.snils else "❌ Отсутствует (Иностранец)"
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
-        
-        # Подменяем текстовое поле на красивый мультиселект от Unfold
-        form.base_fields['languages'] = forms.MultipleChoiceField(
+
+        form.base_fields["languages"] = forms.MultipleChoiceField(
             choices=Student.Language.choices,
             widget=UnfoldAdminSelectMultipleWidget,
-            label='Языки владения',
-            required=False
+            label="Языки владения",
+            required=False,
         )
         return form
 
+
 @admin.register(Citizenship)
 class CitizenshipAdmin(ModelAdmin):
-    search_fields = ('name',)
+    search_fields = ("name LIGHT", "name")
 
 
 @admin.register(EventType)
 class EventTypeAdmin(ModelAdmin):
-    search_fields = ('name',)
+    search_fields = ("name",)

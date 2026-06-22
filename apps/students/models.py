@@ -8,18 +8,23 @@ class Student(models.Model):
     class Language(models.TextChoices):
         RUSSIAN = 'ru', 'Русский'
         ENGLISH = 'en', 'Английский'
-        DEUTCH = 'de', 'Немецкий'
+        DEUTSCH = 'de', 'Немецкий'
         OTHER = 'other', 'Другой'
         
     last_name = models.CharField('фамилия', max_length=255)
     first_name = models.CharField('имя', max_length=255)
     patronymic = models.CharField('отчество', max_length=255, blank=True)
-    snils = models.CharField('СНИЛС', max_length=255, unique=True)
-
+    snils = models.CharField('СНИЛС', max_length=255, unique=True, null=True, blank=True)
     languages = ArrayField(
         models.CharField(max_length=10, choices=Language.choices),
         verbose_name='Языки владения',
         default=list
+    )
+    citizenships = models.ManyToManyField(
+        'Citizenship',
+        through='StudentCitizenship',
+        related_name='students',
+        verbose_name='Гражданства'
     )
 
     class Meta:
@@ -84,6 +89,10 @@ class EventType(models.Model):
 
 
 class StudentHistory(models.Model):
+    class ReasonStatus(models.TextChoices):
+        VALID = 'valid', 'Уважительная'
+        INVALID = 'invalid', 'Неуважительная'
+
     student = models.ForeignKey(
         Student,
         on_delete=models.CASCADE,
@@ -99,7 +108,12 @@ class StudentHistory(models.Model):
     document = models.TextField('документ', blank=True)
     date = models.DateField('дата')
     reason = models.TextField('причина', blank=True)
-    status_reason = models.BooleanField('статус причины', default=False)
+    status_reason = models.CharField(
+        'статус причины',
+        max_length=20,
+        choices=ReasonStatus.choices,
+        default=ReasonStatus.VALID,
+    )
 
     class Meta:
         verbose_name = 'история студента'
@@ -108,60 +122,3 @@ class StudentHistory(models.Model):
 
     def __str__(self) -> str:
         return f'{self.student} — {self.event_type} ({self.date})'
-
-
-class Transfer(models.Model):
-    student = models.ForeignKey(
-        Student,
-        on_delete=models.CASCADE,
-        related_name='transfers',
-        verbose_name='студент',
-    )
-    university = models.ForeignKey(
-        University,
-        on_delete=models.PROTECT,
-        related_name='transfers',
-        verbose_name='университет',
-    )
-    specialty = models.ForeignKey(
-        'university.Specialty',
-        on_delete=models.PROTECT,
-        related_name='transfers',
-        verbose_name='специальность',
-    )
-    profile = models.CharField('профиль', max_length=255)
-
-    class Meta:
-        verbose_name = 'перевод'
-        verbose_name_plural = 'переводы'
-
-    def __str__(self) -> str:
-        return f'{self.student} → {self.university}'
-
-
-class TransferStudyForm(models.Model):
-    transfer = models.ForeignKey(
-        Transfer,
-        on_delete=models.CASCADE,
-        related_name='transfer_study_forms',
-        verbose_name='перевод',
-    )
-    study_form = models.ForeignKey(
-        StudyForm,
-        on_delete=models.CASCADE,
-        related_name='transfer_study_forms',
-        verbose_name='форма обучения',
-    )
-
-    class Meta:
-        verbose_name = 'форма обучения перевода'
-        verbose_name_plural = 'формы обучения перевода'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['transfer', 'study_form'],
-                name='students_transfer_study_form_unique',
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f'{self.transfer} - {self.study_form}'
