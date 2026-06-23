@@ -1,6 +1,9 @@
 from rest_framework import viewsets, mixins
 from rest_framework.permissions import IsAuthenticated
 
+from rest_framework.filters import SearchFilter, OrderingFilter
+from django_filters.rest_framework import DjangoFilterBackend
+
 from .models import (
     Citizenship,
     EventType,
@@ -26,6 +29,15 @@ class StudentViewSet(viewsets.ModelViewSet):
     ).order_by('last_name', 'first_name')
     
     permission_classes = [IsAuthenticated]
+
+    # Подключаем бэкенды фильтрации
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    
+    search_fields = ['last_name', 'first_name', 'patronymic', 'snils']
+    
+    filterset_fields = ['student_citizenships__citizenship_id', 'history__status_reason']
+    
+    ordering_fields = ['last_name', 'first_name', 'id', 'history__status_reason']
 
     def get_serializer_class(self):
         """Динамически переключаем сериализаторы под разные задачи фронтенда"""
