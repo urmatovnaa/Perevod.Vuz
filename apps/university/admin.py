@@ -49,6 +49,7 @@ class SpecialtyAdmin(ModelAdmin):
     list_display = ('name', 'faculty', 'specialty_code')
     list_filter = ('faculty',)
     search_fields = ('name', 'specialty_code')
+    autocomplete_fields= ('faculty', )
     inlines = [SpecialtyEducationLevelInline]
 
 
@@ -72,6 +73,7 @@ class ProfileAdmin(ModelAdmin):
     list_display = ('name', 'specialty', 'fgos', 'study_years', 'display_languages')
     list_filter = ('fgos',)
     search_fields = ('name',)
+    autocomplete_fields= ('specialty', 'fgos')
     inlines = [ProfileStudyFormInline]
 
     def get_form(self, request, obj=None, **kwargs):
@@ -97,7 +99,7 @@ class ProfileAdmin(ModelAdmin):
 class PotokAdmin(ModelAdmin):
     list_display = ('name', 'profile', 'budget_places', 'paid_places')
     list_filter = ('profile',)
-
+    autocomplete_fields= ('profile', )
 
 @admin.register(University)
 class UniversityAdmin(ModelAdmin):
