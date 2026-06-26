@@ -1,7 +1,7 @@
 import re
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -70,6 +70,70 @@ class UserCreationTests(TestCase):
         self.assertNotEqual(admin.password, 'Secret123!')
         self.assertTrue(admin.check_password('Secret123!'))
 
+    def test_provisioned_user_starts_with_temporary_password(self):
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Иван',
+            last_name='Иванов',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+        self.assertTrue(user.is_temporary_password)
+
+    def test_superuser_starts_without_temporary_password(self):
+        admin = User.objects.create_superuser(
+            username='boss@bfu.ru',
+            email='boss@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.assertFalse(admin.is_temporary_password)
+
+    def test_change_password_clears_temporary_flag(self):
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Анна',
+            last_name='Смирнова',
+            role=User.Role.VOTER,
+        )
+        self.assertTrue(user.is_temporary_password)
+        user.change_password('NewSecurePass1!')
+        user.refresh_from_db()
+        self.assertFalse(user.is_temporary_password)
+        self.assertTrue(user.check_password('NewSecurePass1!'))
+
+    def test_change_password_keeps_flag_false_for_permanent_user(self):
+        admin = User.objects.create_admin(
+            email='perm@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.assertFalse(admin.is_temporary_password)
+        admin.change_password('AnotherPass123!')
+        admin.refresh_from_db()
+        self.assertFalse(admin.is_temporary_password)
+
+    def test_set_temporary_password_sets_flag_true(self):
+        admin = User.objects.create_admin(
+            email='reset@bfu.ru',
+            password='AdminPass123!',
+        )
+        admin.set_temporary_password('TempPass1234!')
+        admin.refresh_from_db()
+        self.assertTrue(admin.is_temporary_password)
+        self.assertTrue(admin.check_password('TempPass1234!'))
+
+    def test_admin_reset_password_sets_temporary_flag_back_to_true(self):
+        """Кнопка «Сгенерировать одноразовый пароль» → is_temporary_password = True."""
+        from apps.users.admin import UserAdmin
+
+        user, _, _ = User.objects.create_provisioned_user(
+            first_name='Пётр',
+            last_name='Петров',
+            role=User.Role.VOTER,
+        )
+        user.change_password('PermanentPass1!')
+        self.assertFalse(user.is_temporary_password)
+
+        UserAdmin._reset_password_for(user)
+        user.refresh_from_db()
+        self.assertTrue(user.is_temporary_password)
+
     def test_commission_member_is_staff(self):
         user, _, _ = User.objects.create_provisioned_user(
             first_name='Мария',
@@ -131,6 +195,71 @@ class UserCreationTests(TestCase):
         self.assertTrue(user.is_staff)
 
 
+@override_settings(ALLOWED_HOSTS=['testserver', '127.0.0.1', 'localhost'])
+class UserAdminPasswordChangeTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.provisioned, _, self.provisioned_password = User.objects.create_provisioned_user(
+            first_name='Иван',
+            last_name='Иванов',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+        self.assertTrue(self.provisioned.is_staff)
+
+    def test_admin_password_change_clears_temporary_flag(self):
+        self.assertTrue(self.provisioned.is_temporary_password)
+        self.client.force_login(self.admin)
+        url = reverse(
+            'admin:auth_user_password_change',
+            args=[self.provisioned.pk],
+        )
+        response = self.client.post(
+            url,
+            {
+                'password1': 'NewPermanentPass1!',
+                'password2': 'NewPermanentPass1!',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.provisioned.refresh_from_db()
+        self.assertFalse(self.provisioned.is_temporary_password)
+        self.assertTrue(
+            self.provisioned.check_password('NewPermanentPass1!'),
+        )
+
+    def test_own_admin_password_change_skips_old_password_when_temporary(self):
+        """/admin/password_change/ — без old_password при is_temporary_password=True."""
+        self.client.force_login(self.provisioned)
+        response = self.client.post(
+            reverse('admin:password_change'),
+            {
+                'new_password1': 'OwnNewPass1!',
+                'new_password2': 'OwnNewPass1!',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.provisioned.refresh_from_db()
+        self.assertFalse(self.provisioned.is_temporary_password)
+        self.assertTrue(self.provisioned.check_password('OwnNewPass1!'))
+
+    def test_own_admin_password_change_requires_old_password_when_permanent(self):
+        self.provisioned.change_password('AlreadySetPass1!')
+        self.client.force_login(self.provisioned)
+        response = self.client.post(
+            reverse('admin:password_change'),
+            {
+                'new_password1': 'AnotherPass1!',
+                'new_password2': 'AnotherPass1!',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('old_password', response.context['form'].errors)
+
+
 class AuthApiTests(APITestCase):
     def setUp(self):
         self.admin = User.objects.create_admin(
@@ -165,14 +294,17 @@ class AuthApiTests(APITestCase):
 
     def test_temp_password_user_cannot_use_api_until_complete_registration(self):
         self.client.force_authenticate(user=self.voter)
-        response = self.client.get('/api/users/me/')
+        response = self.client.get(reverse('user-me'))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_complete_registration_password_only_is_enough(self):
         token = self._login(self.voter_username, self.voter_password).data['access']
         response = self.client.post(
             reverse('user-complete-registration'),
-            {'new_password': 'NewSecurePass1!'},
+            {
+                'new_password': 'NewSecurePass1!',
+                'new_password_confirm': 'NewSecurePass1!',
+            },
             format='json',
             HTTP_AUTHORIZATION=f'Bearer {token}',
         )
@@ -185,11 +317,27 @@ class AuthApiTests(APITestCase):
         self.assertEqual(relogin.status_code, status.HTTP_200_OK)
         self.assertFalse(relogin.data['is_temporary_password'])
 
+    def test_legacy_complete_registration_url_clears_temporary_flag(self):
+        """Старый путь /api/users/complete-registration/ тоже должен работать."""
+        token = self._login(self.voter_username, self.voter_password).data['access']
+        response = self.client.post(
+            '/api/users/complete-registration/',
+            {
+                'new_password': 'LegacySecurePass1!',
+                'new_password_confirm': 'LegacySecurePass1!',
+            },
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.voter.refresh_from_db()
+        self.assertFalse(self.voter.is_temporary_password)
+
     def test_complete_registration_with_email_then_login_by_email(self):
         token = self._login(self.voter_username, self.voter_password).data['access']
         response = self.client.post(
             reverse('user-complete-registration'),
-            {'email': 'petrov@bfu.ru', 'new_password': 'NewSecurePass1!'},
+            {'email': 'petrov@bfu.ru', 'new_password': 'NewSecurePass1!', 'new_password_confirm': 'NewSecurePass1!'},
             format='json',
             HTTP_AUTHORIZATION=f'Bearer {token}',
         )
@@ -206,14 +354,17 @@ class AuthApiTests(APITestCase):
         token = self._login(self.voter_username, self.voter_password).data['access']
         self.client.post(
             reverse('user-complete-registration'),
-            {'new_password': 'NewSecurePass1!'},
+            {
+                'new_password': 'NewSecurePass1!',
+                'new_password_confirm': 'NewSecurePass1!',
+            },
             format='json',
             HTTP_AUTHORIZATION=f'Bearer {token}',
         )
         new_token = self._login(self.voter_username, 'NewSecurePass1!').data['access']
 
         response = self.client.patch(
-            '/api/users/me/',
+            reverse('user-me'),
             {'email': 'petrov.later@bfu.ru'},
             format='json',
             HTTP_AUTHORIZATION=f'Bearer {new_token}',
@@ -230,7 +381,11 @@ class AuthApiTests(APITestCase):
         self.client.force_authenticate(user=self.admin)
         response = self.client.post(
             reverse('user-complete-registration'),
-            {'email': 'hacker@bfu.ru', 'new_password': 'Pwned123!'},
+            {
+                'email': 'hacker@bfu.ru',
+                'new_password': 'Pwned123!',
+                'new_password_confirm': 'Pwned123!',
+            },
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
@@ -241,7 +396,7 @@ class AuthApiTests(APITestCase):
     def test_create_provisioned_via_api(self):
         self.client.force_authenticate(user=self.admin)
         response = self.client.post(
-            '/api/users/provisioned/',
+            reverse('user-create-provisioned'),
             {
                 'first_name': 'Анна',
                 'last_name': 'Смирнова',
@@ -257,7 +412,7 @@ class AuthApiTests(APITestCase):
     def test_create_admin_via_api(self):
         self.client.force_authenticate(user=self.admin)
         response = self.client.post(
-            '/api/users/admins/',
+            reverse('user-create-admin'),
             {'email': 'newdev@bfu.ru', 'password': 'DevPass12345!'},
             format='json',
         )
@@ -268,21 +423,68 @@ class AuthApiTests(APITestCase):
     def test_wrong_http_method_returns_405_not_db_error(self):
         """GET на /users/complete-registration/ → 405, без падения в БД."""
         self.client.force_authenticate(user=self.voter)
-        response = self.client.get('/api/users/complete-registration/')
+        response = self.client.get(reverse('user-complete-registration'))
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
 
-    def test_change_password_action(self):
+    def test_change_password_without_old_password_for_temporary_user(self):
+        token = self._login(self.voter_username, self.voter_password).data['access']
+        response = self.client.post(
+            reverse('user-change-password'),
+            {
+                'new_password': 'TempUserNewPass1!',
+                'new_password_confirm': 'TempUserNewPass1!',
+            },
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.voter.refresh_from_db()
+        self.assertFalse(self.voter.is_temporary_password)
+        self.assertTrue(self.voter.check_password('TempUserNewPass1!'))
+
+    def test_change_password_requires_old_password_for_permanent_user(self):
         token = self._login(self.voter_username, self.voter_password).data['access']
         self.client.post(
             reverse('user-complete-registration'),
-            {'new_password': 'FirstNewPass1!'},
+            {
+                'new_password': 'FirstNewPass1!',
+                'new_password_confirm': 'FirstNewPass1!',
+            },
             format='json',
             HTTP_AUTHORIZATION=f'Bearer {token}',
         )
         access = self._login(self.voter_username, 'FirstNewPass1!').data['access']
         response = self.client.post(
             reverse('user-change-password'),
-            {'old_password': 'FirstNewPass1!', 'new_password': 'SecondNewPass1!'},
+            {
+                'new_password': 'SecondNewPass1!',
+                'new_password_confirm': 'SecondNewPass1!',
+            },
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {access}',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('old_password', response.data)
+
+    def test_change_password_action(self):
+        token = self._login(self.voter_username, self.voter_password).data['access']
+        self.client.post(
+            reverse('user-complete-registration'),
+            {
+                'new_password': 'FirstNewPass1!',
+                'new_password_confirm': 'FirstNewPass1!',
+            },
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+        access = self._login(self.voter_username, 'FirstNewPass1!').data['access']
+        response = self.client.post(
+            reverse('user-change-password'),
+            {
+                'old_password': 'FirstNewPass1!',
+                'new_password': 'SecondNewPass1!',
+                'new_password_confirm': 'SecondNewPass1!',
+            },
             format='json',
             HTTP_AUTHORIZATION=f'Bearer {access}',
         )

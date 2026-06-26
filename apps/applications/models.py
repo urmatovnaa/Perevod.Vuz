@@ -193,4 +193,4 @@ class Transfer(models.Model):
         verbose_name_plural = 'Информация о переводах'
 
     def __str__(self) -> str:
-        return f'{self.application.student} → {self.university}'
+        return f'{self.application.reg_number} → {self.university}'
