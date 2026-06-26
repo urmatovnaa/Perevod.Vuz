@@ -7,6 +7,7 @@ from django.contrib.auth.hashers import identify_hasher
 from django.http import HttpResponseRedirect
 from django.urls import path, reverse
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from unfold.admin import ModelAdmin
 
 from apps.users.services.credentials import make_random_password
@@ -337,7 +338,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         if not obj or not obj.pk:
             return '—'
         if obj.is_superuser:
-            return format_html(
+            return mark_safe(
                 '<span style="color:#9aa0a6">'
                 'Сброс через эту форму недоступен для суперпользователя.'
                 '</span>',
