@@ -289,3 +289,57 @@ class AuthApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         relogin = self._login(self.voter_username, 'SecondNewPass1!')
         self.assertEqual(relogin.status_code, status.HTTP_200_OK)
+
+
+class AdminMyAccountTests(TestCase):
+    def setUp(self):
+        self.user, _, _ = User.objects.create_provisioned_user(
+            first_name='Иван',
+            last_name='Иванов',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+
+    def test_my_account_page_requires_staff(self):
+        response = self.client.get(reverse('admin_account'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/admin/login/', response.url)
+
+    def test_my_account_page_shows_profile(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('admin_account'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.user.username)
+        self.assertContains(response, 'Член комиссии')
+        self.assertContains(response, 'Временный (требуется смена)')
+
+    def test_my_account_page_updates_email_and_name(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('admin_account'),
+            {
+                'email': 'ivan.ivanov@bfu.ru',
+                'first_name': 'Иван',
+                'last_name': 'Петров',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, 'ivan.ivanov@bfu.ru')
+        self.assertEqual(self.user.last_name, 'Петров')
+
+    def test_my_account_rejects_duplicate_email(self):
+        User.objects.create_admin(
+            email='taken@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('admin_account'),
+            {
+                'email': 'taken@bfu.ru',
+                'first_name': 'Иван',
+                'last_name': 'Иванов',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'уже используется')

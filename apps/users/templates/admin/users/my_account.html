@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n unfold %}
+
+{% block content %}
+    <div id="content-main">
+        <form method="post" novalidate id="my_account_form">
+            {% csrf_token %}
+
+            {% include "unfold/helpers/messages/errornote.html" with errors=form.errors %}
+
+            <fieldset class="fieldset group border border-base-200 mb-6 rounded-default shadow-xs p-3 dark:border-base-800">
+                <legend class="font-semibold mb-3 px-1 text-important">Профиль</legend>
+
+                <dl class="grid gap-3 mb-6 sm:grid-cols-2">
+                    {% for item in readonly_fields %}
+                        <div class="flex flex-col gap-1">
+                            <dt class="text-subtle text-xs uppercase tracking-wide">{{ item.label }}</dt>
+                            <dd class="font-medium text-important">{{ item.value }}</dd>
+                        </div>
+                    {% endfor %}
+                </dl>
+
+                <div class="border-t border-base-200 pt-4 dark:border-base-800">
+                    <p class="mb-4 text-subtle text-sm">
+                        Заполните или измените контактные данные. Пустые поля можно оставить и заполнить позже.
+                    </p>
+
+                    {% include "unfold/helpers/field.html" with field=form.email %}
+                    {% include "unfold/helpers/field.html" with field=form.first_name %}
+                    {% include "unfold/helpers/field.html" with field=form.last_name %}
+                </div>
+
+                <div class="border-t border-base-200 flex flex-wrap gap-3 justify-between items-center -mx-3 mt-4 pt-4 px-3 dark:border-base-800">
+                    <a href="{{ password_change_url }}" class="text-primary-600 dark:text-primary-500 text-sm hover:underline">
+                        Сменить пароль
+                    </a>
+
+                    {% component "unfold/components/button.html" with submit=1 %}
+                        {% trans "Save" as default_save %}
+                        Сохранить
+                    {% endcomponent %}
+                </div>
+            </fieldset>
+        </form>
+    </div>
+{% endblock %}
