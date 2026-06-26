@@ -491,3 +491,121 @@ class AuthApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         relogin = self._login(self.voter_username, 'SecondNewPass1!')
         self.assertEqual(relogin.status_code, status.HTTP_200_OK)
+
+
+class AdminMyAccountTests(TestCase):
+    def setUp(self):
+        self.user, _, _ = User.objects.create_provisioned_user(
+            first_name='Иван',
+            last_name='Иванов',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+
+    def test_my_account_page_requires_staff(self):
+        response = self.client.get(reverse('admin_account'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/admin/login/', response.url)
+
+    def test_my_account_page_shows_profile(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('admin_account'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.user.username)
+        self.assertContains(response, 'Член комиссии')
+        self.assertContains(response, 'Временный (требуется смена)')
+
+    def test_my_account_page_updates_email_and_name(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('admin_account'),
+            {
+                'email': 'ivan.ivanov@bfu.ru',
+                'first_name': 'Иван',
+                'last_name': 'Петров',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, 'ivan.ivanov@bfu.ru')
+        self.assertEqual(self.user.last_name, 'Петров')
+
+    def test_my_account_rejects_duplicate_email(self):
+        User.objects.create_admin(
+            email='taken@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('admin_account'),
+            {
+                'email': 'taken@bfu.ru',
+                'first_name': 'Иван',
+                'last_name': 'Иванов',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'уже используется')
+
+
+class AdminUserChangePageTests(TestCase):
+    def test_superuser_change_page_does_not_crash(self):
+        """Django 6: format_html без плейсхолдеров падает на странице пользователя."""
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(admin_user)
+        response = self.client.get(
+            reverse('admin:users_user_change', args=[admin_user.pk]),
+        )
+        self.assertEqual(response.status_code, 200)
+
+
+class AdminPasswordChangeTests(TestCase):
+    def setUp(self):
+        self.user, _, self.temp_password = User.objects.create_provisioned_user(
+            first_name='Елена',
+            last_name='Суперюрова',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+
+    def test_password_change_form_hides_old_password_when_temporary(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('admin:password_change'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Old password')
+        self.assertContains(response, 'старый пароль указывать не нужно')
+
+    def test_password_change_after_admin_reset_skips_old_password(self):
+        self.user.change_password('PermanentPass1!')
+        self.assertFalse(self.user.is_temporary_password)
+
+        self.user.set_temporary_password('NewTempPass1!')
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse('admin:password_change'),
+            {
+                'new_password1': 'FinalSecurePass1!',
+                'new_password2': 'FinalSecurePass1!',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_temporary_password)
+        self.assertTrue(self.user.check_password('FinalSecurePass1!'))
+
+    def test_password_change_requires_old_password_when_permanent(self):
+        self.user.change_password('PermanentPass1!')
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse('admin:password_change'),
+            {
+                'new_password1': 'AnotherPass1!',
+                'new_password2': 'AnotherPass1!',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('old_password', response.context['form'].errors)
