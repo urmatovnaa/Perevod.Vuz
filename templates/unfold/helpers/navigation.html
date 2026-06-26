@@ -1,19 +1,15 @@
 {% load i18n unfold %}
 
-<nav id="nav-sidebar-inner" class="bg-base-50 flex flex-col h-full max-h-screen min-h-0 dark:text-font-default-dark dark:bg-base-950/20 {% element_classes 'navigation_inner' %}">
-    <div class="shrink-0">
-        {% include "unfold/helpers/navigation_header.html" %}
+<nav id="nav-sidebar-inner" class="bg-base-50 flex flex-col h-full min-h-0 dark:text-font-default-dark dark:bg-base-950/20 {% element_classes 'navigation_inner' %}">
+    {% include "unfold/helpers/navigation_header.html" %}
 
-        {% include "unfold/helpers/search.html" %}
-    </div>
+    {% include "unfold/helpers/search.html" %}
 
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
         {% if sidebar_navigation|length > 0 %}
             {% include "unfold/helpers/app_list.html" with app_list=available_apps %}
         {% else %}
-            <div id="nav-sidebar-apps" class="min-h-0 flex-1 overflow-auto" data-simplebar>
-                {% include "admin/app_list.html" with app_list=available_apps show_changelinks=False %}
-            </div>
+            {% include "admin/app_list.html" with app_list=available_apps show_changelinks=False %}
         {% endif %}
     </div>
 

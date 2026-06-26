@@ -358,3 +358,16 @@ class AdminUserChangePageTests(TestCase):
             reverse('admin:users_user_change', args=[admin_user.pk]),
         )
         self.assertEqual(response.status_code, 200)
+
+
+class AdminIndexRedirectTests(TestCase):
+    def test_admin_index_redirects_to_users(self):
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(admin_user)
+        response = self.client.get(reverse('admin:index'))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse('admin:users_user_changelist'))
