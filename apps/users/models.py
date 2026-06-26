@@ -61,6 +61,37 @@ class User(AbstractUser):
     def __str__(self) -> str:
         return self.username
 
+    def change_password(self, raw_password, *, commit=True, extra_update_fields=None):
+        """
+        Смена пароля пользователем или администратором.
+
+        Если is_temporary_password == True → сбрасываем в False:
+        пользователь больше не на одноразовом пароле.
+        """
+        self.set_password(raw_password)
+        update_fields = ['password']
+        if self.is_temporary_password:
+            self.is_temporary_password = False
+            update_fields.append('is_temporary_password')
+        if extra_update_fields:
+            update_fields.extend(
+                field for field in extra_update_fields if field not in update_fields
+            )
+        if commit:
+            self.save(update_fields=update_fields)
+        return self
+
+    def set_temporary_password(self, raw_password, *, commit=True):
+        """
+        Выдать новый одноразовый пароль (кнопка/ action в admin).
+        Явно ставим is_temporary_password = True.
+        """
+        self.set_password(raw_password)
+        self.is_temporary_password = True
+        if commit:
+            self.save(update_fields=['password', 'is_temporary_password'])
+        return self
+
     def save(self, *args, **kwargs):
         """
         Синхронизируем `is_staff` с ролью: admin и член комиссии получают

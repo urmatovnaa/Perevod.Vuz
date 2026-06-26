@@ -9,6 +9,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 
+from apps.users.forms import UserAdminPasswordChangeForm
 from apps.users.services.credentials import make_random_password
 
 User = get_user_model()
@@ -51,9 +52,8 @@ class UserChangeForm(DjangoUserChangeForm):
       выполняет read-only сводка `password_summary` в UserAdmin, а
       собственно смена пароля делается через стандартный admin endpoint
       `/admin/users/user/<pk>/password/` (ссылка от BaseUserAdmin).
-    * `is_temporary_password` тоже не в Meta.fields: показывается через
-      `UserAdmin.readonly_fields`, чтобы Мастермайнд не мог снять флаг
-      руками — сбрасывается только через complete-registration/change-password.
+    * `is_temporary_password` — read-only в форме; значение берётся напрямую
+      из поля модели и сбрасывается только при смене пароля.
     * В choices `role` нет ADMIN-роли.
     """
 
@@ -95,6 +95,7 @@ class UserChangeForm(DjangoUserChangeForm):
 class UserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UserCreationForm
     form = UserChangeForm
+    change_password_form = UserAdminPasswordChangeForm
 
     list_display = (
         'username',
@@ -193,7 +194,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         masked_tail = '•' * 24
         masked = obj.password[:12] + masked_tail
         status = (
-            '⏱ одноразовый(требуется ручная замена)'
+            '⏱ одноразовый (требуется смена)'
             if obj.is_temporary_password
             else '🔒 постоянный'
         )
@@ -252,12 +253,13 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     def _reset_password_for(user):
         """
         Генерирует и сохраняет новый одноразовый пароль.
+
+        Всегда выставляет is_temporary_password = True — даже если пользователь
+        ранее уже сменил пароль и флаг был False.
         Возвращает plain-текст (живёт только в RAM ответа).
         """
         plain = make_random_password(length=10)
-        user.set_password(plain)
-        user.is_temporary_password = True
-        user.save(update_fields=['password', 'is_temporary_password'])
+        user.set_temporary_password(plain)
         return plain
 
     @admin.action(description='Сгенерировать новый одноразовый пароль')
