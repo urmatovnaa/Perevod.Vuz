@@ -6,6 +6,8 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.users.admin_messages import build_copyable_credentials_message
+
 User = get_user_model()
 
 
@@ -345,7 +347,82 @@ class AdminMyAccountTests(TestCase):
         self.assertContains(response, 'уже используется')
 
 
+class CopyableCredentialsMessageTests(TestCase):
+    def test_build_copyable_credentials_message_includes_clipboard_payload(self):
+        html = build_copyable_credentials_message(
+            login='ivanov_001',
+            password='TempPass1!',
+            prefix='Пользователь создан',
+        )
+        self.assertIn('js-copy-credentials', html)
+        self.assertIn('data-copy-text="Login: ivanov_001, Password: TempPass1!"', html)
+        self.assertIn('underline', html)
+        self.assertIn('Логин: ivanov_001, Пароль: TempPass1!', html)
+        self.assertIn('Пользователь создан', html)
+
+
+class AdminUserCreateCopyMessageTests(TestCase):
+    def test_create_user_shows_clickable_credentials_message(self):
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(admin_user)
+        response = self.client.post(
+            reverse('admin:users_user_add'),
+            {
+                'first_name': 'Пётр',
+                'last_name': 'Петров',
+                'role': User.Role.COMMISSION_MEMBER,
+                'faculty_id': '',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        follow = self.client.get(response.url)
+        self.assertContains(follow, 'js-copy-credentials')
+        self.assertContains(follow, 'data-copy-text="Login:')
+        self.assertContains(follow, 'Password:')
+
+
+class AdminResetTempPasswordCopyMessageTests(TestCase):
+    def test_reset_temp_password_button_shows_clickable_credentials_message(self):
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        user, username, _ = User.objects.create_provisioned_user(
+            first_name='Анна',
+            last_name='Сидорова',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+        self.client.force_login(admin_user)
+        response = self.client.get(
+            reverse('admin:users_user_reset_temp_password', args=[user.pk]),
+        )
+        self.assertEqual(response.status_code, 302)
+        follow = self.client.get(response.url)
+        self.assertContains(follow, 'js-copy-credentials')
+        self.assertContains(follow, f'data-copy-text="Login: {username}, Password:')
+        self.assertContains(follow, 'underline')
+        self.assertContains(follow, f'Логин: {username}, Пароль:')
+
+
 class AdminUserChangePageTests(TestCase):
+    def test_changelist_action_bar_uses_confirm_button(self):
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(admin_user)
+        response = self.client.get(reverse('admin:users_user_changelist'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Confirm')
+        self.assertContains(response, 'syncActionFromSelect')
+        self.assertNotContains(response, '>Run<')
+
     def test_superuser_change_page_does_not_crash(self):
         """Django 6: format_html без плейсхолдеров падает на странице пользователя."""
         admin_user = User.objects.create_superuser(
