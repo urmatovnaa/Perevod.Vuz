@@ -343,3 +343,18 @@ class AdminMyAccountTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'уже используется')
+
+
+class AdminUserChangePageTests(TestCase):
+    def test_superuser_change_page_does_not_crash(self):
+        """Django 6: format_html без плейсхолдеров падает на странице пользователя."""
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.client.force_login(admin_user)
+        response = self.client.get(
+            reverse('admin:users_user_change', args=[admin_user.pk]),
+        )
+        self.assertEqual(response.status_code, 200)
