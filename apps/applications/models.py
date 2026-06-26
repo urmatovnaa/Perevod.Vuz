@@ -73,6 +73,7 @@ class Application(models.Model):
         blank=True,
         choices=Verdict.choices,
         verbose_name='Вердикт',
+        null=True,
     )
     potok = models.ForeignKey(
         'university.Potok',
@@ -188,8 +189,8 @@ class Transfer(models.Model):
     )
 
     class Meta:
-        verbose_name = 'Откуда переводитс..'
-        verbose_name_plural = ''
+        verbose_name = 'Информация о переводе'
+        verbose_name_plural = 'Информация о переводах'
 
     def __str__(self) -> str:
-        return f'{self.student} → {self.university}'
+        return f'{self.application.student} → {self.university}'
