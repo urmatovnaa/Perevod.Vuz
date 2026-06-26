@@ -10,6 +10,7 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from unfold.admin import ModelAdmin
 
+from apps.users.admin_messages import add_copyable_credentials_message
 from apps.users.forms import UserAdminPasswordChangeForm
 from apps.users.services.credentials import make_random_password
 
@@ -97,6 +98,9 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UserCreationForm
     form = UserChangeForm
     change_password_form = UserAdminPasswordChangeForm
+
+    class Media:
+        js = ('admin/js/copy_credentials.js',)
 
     list_display = (
         'username',
@@ -223,12 +227,13 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         obj.is_temporary_password = user.is_temporary_password
 
         full_name = f'{user.last_name} {user.first_name}'.strip()
-        messages.success(
+        add_copyable_credentials_message(
             request,
-            (
+            login=generated_username,
+            password=plain_password,
+            prefix=(
                 f'Пользователь {full_name} успешно создан! '
-                f'Передайте ему временные данные для входа — '
-                f'Логин: {generated_username}, Пароль: {plain_password}'
+                f'Передайте ему временные данные для входа —'
             ),
         )
 
@@ -282,13 +287,14 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 )
                 continue
             plain = self._reset_password_for(user)
-            self.message_user(
+            add_copyable_credentials_message(
                 request,
-                (
-                    f'{user.username}: новый временный пароль — {plain}. '
-                    'Передайте пароль пользователю, это сообщение является временным'
+                login=user.username,
+                password=plain,
+                prefix=(
+                    f'{user.username}: новый временный пароль сгенерирован. '
+                    f'Передайте пользователю —'
                 ),
-                level=messages.SUCCESS,
             )
 
     def get_urls(self):
@@ -325,11 +331,13 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             return HttpResponseRedirect(change_url)
 
         plain = self._reset_password_for(user)
-        messages.success(
+        add_copyable_credentials_message(
             request,
-            (
-                f'Новый временный пароль для {user.username}: {plain}. '
-                'Передайте пароль пользователю, это сообщение является временным'
+            login=user.username,
+            password=plain,
+            prefix=(
+                f'Новый временный пароль для {user.username} сгенерирован. '
+                f'Передайте пользователю —'
             ),
         )
         return HttpResponseRedirect(change_url)
