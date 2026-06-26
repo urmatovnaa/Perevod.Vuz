@@ -61,7 +61,7 @@ class StudentAdmin(ModelAdmin):
 
 @admin.register(Citizenship)
 class CitizenshipAdmin(ModelAdmin):
-    search_fields = ("name LIGHT", "name")
+    search_fields = ("name",)
 
 
 @admin.register(EventType)
