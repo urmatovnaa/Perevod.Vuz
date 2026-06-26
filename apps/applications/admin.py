@@ -1,12 +1,20 @@
 from django.contrib import admin, messages
 from unfold.admin import ModelAdmin, TabularInline
 
-from .models import Application, Benefit, BenefitType, Grades
+from .models import Application, Benefit, BenefitType, Grades, Transfer
 
 
 class GradesInline(TabularInline):
     model = Grades
     fields = ('count_5', 'count_4', 'count_3', 'count_pass')
+    extra = 0
+    max_num = 1
+    can_delete = False
+
+
+class TransferInline(TabularInline):
+    model = Transfer
+    fields = ('university', 'specialty', 'profile', 'study_form')
     extra = 0
     max_num = 1
     can_delete = False
@@ -28,13 +36,14 @@ class ApplicationAdmin(ModelAdmin):
         'academic_difference',
         'priority',
         'status',
-        'verdict',  # Вывела вердикт, чтобы сразу видеть решение
+        'verdict',
         'potok',
     )
     
     list_filter = ('type_application', 'financial_form', 'status', 'potok')
     search_fields = ('reg_number', 'student__last_name', 'student__first_name')
-    inlines = [GradesInline, BenefitInline]
+    
+    inlines = [TransferInline, GradesInline, BenefitInline]
 
     fieldsets = (
         ('Основная информация', {
@@ -46,15 +55,15 @@ class ApplicationAdmin(ModelAdmin):
         ('Документы и примечания ПК', {
             'fields': ('minor_documents', 'comm_student')
         }),
-        ('Статус и Вердикт комиссии', {
-            'fields': ('status', 'verdict', 'comm_verdict'),
+        ('Решение комиссии', {
+            'fields': ('verdict', 'comm_verdict', 'voting_session'),
         }),
     )
 
     def get_fieldsets(self, request, obj=None):
         """
         Динамически меняем форму: если заявка ТОЛЬКО создается (obj=None),
-        мы полностью скрываем блоки статуса и вердиктов от секретаря.
+        мы полностью скрываем блоки статуса и вердиктов.
         """
         if obj is None:
             return (
@@ -71,24 +80,15 @@ class ApplicationAdmin(ModelAdmin):
         return super().get_fieldsets(request, obj)
 
     def get_readonly_fields(self, request, obj=None):
-        """
-        Если заявка уже создана, мы показываем статус и вердикты, 
-        но делаем их readonly для обычных секретарей, чтобы они ничего не подкрутили.
-        """
         if obj:
-            # Если это Мастермайнд или Админ — они могут менять вердикт руками,
-            # а рядовой секретарь (is_superuser=False) — только смотреть.
-            if not request.user.is_superuser and getattr(request.user, 'role', None) != 'mastermind':
-                return ('status', 'verdict', 'comm_verdict', 'voting_session')
-            return ('voting_session',)  # Для админов скрыта только заглушка сессии
+            return ('verdict', 'comm_verdict', 'voting_session')
         return super().get_readonly_fields(request, obj)
 
     def save_model(self, request, obj, form, change):
         """
-        Автоматика при сохранении:
-        Если это новая заявка, принудительно прописываем стартовый статус.
+        Автоматика при сохранении: принудительный стартовый статус для новых заявок.
         """
-        if not change:  # Если объект создается впервые
+        if not change:
             obj.status = Application.Status.PK_FILLED
         
         super().save_model(request, obj, form, change)
