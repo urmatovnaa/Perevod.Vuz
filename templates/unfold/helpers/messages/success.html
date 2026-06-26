@@ -1,6 +1,6 @@
 {% load static %}
 
-{% if 'copy-credentials' in message.tags %}
+{% if 'copy-credentials' in message.tags or 'copy-credentials-all' in message.tags %}
     {{ message }}
     <script src="{% static 'admin/js/copy_credentials.js' %}"></script>
 {% else %}

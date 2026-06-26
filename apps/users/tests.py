@@ -6,7 +6,11 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from apps.users.admin_messages import build_copyable_credentials_message
+from apps.users.admin_messages import (
+    build_copyable_credentials_message,
+    build_copy_all_credentials_message,
+    format_credentials_copy_text,
+)
 
 User = get_user_model()
 
@@ -361,6 +365,67 @@ class CopyableCredentialsMessageTests(TestCase):
         self.assertIn('Пользователь создан', html)
 
 
+class CopyAllCredentialsMessageTests(TestCase):
+    def test_format_credentials_copy_text_joins_lines(self):
+        copy_text = format_credentials_copy_text(
+            [
+                ('user_one', 'Pass1'),
+                ('user_two', 'Pass2'),
+            ],
+        )
+        self.assertEqual(
+            copy_text,
+            'Login: user_one, Password: Pass1\nLogin: user_two, Password: Pass2',
+        )
+
+    def test_build_copy_all_credentials_message_renders_button(self):
+        html = build_copy_all_credentials_message(
+            [
+                ('user_one', 'Pass1'),
+                ('user_two', 'Pass2'),
+            ],
+        )
+        self.assertIn('Скопировать все', html)
+        self.assertIn('js-copy-credentials', html)
+        self.assertIn('Login: user_one, Password: Pass1', html)
+        self.assertIn('Login: user_two, Password: Pass2', html)
+
+
+class AdminBulkResetCopyAllMessageTests(TestCase):
+    def test_bulk_reset_shows_copy_all_button_for_multiple_users(self):
+        admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        user_one, username_one, _ = User.objects.create_provisioned_user(
+            first_name='Первый',
+            last_name='Пользователь',
+            role=User.Role.VOTER,
+        )
+        user_two, username_two, _ = User.objects.create_provisioned_user(
+            first_name='Второй',
+            last_name='Пользователь',
+            role=User.Role.VOTER,
+        )
+        self.client.force_login(admin_user)
+        response = self.client.post(
+            reverse('admin:users_user_changelist'),
+            {
+                'action': 'reset_temporary_password',
+                '_selected_action': [user_one.pk, user_two.pk],
+                'select_across': '0',
+                'index': '0',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        follow = self.client.get(response.url)
+        self.assertContains(follow, 'Скопировать все')
+        self.assertContains(follow, f'Login: {username_one}, Password:')
+        self.assertContains(follow, f'Login: {username_two}, Password:')
+        self.assertContains(follow, 'js-copy-credentials', count=3)
+
+
 class AdminUserCreateCopyMessageTests(TestCase):
     def test_create_user_shows_clickable_credentials_message(self):
         admin_user = User.objects.create_superuser(
@@ -484,3 +549,117 @@ class AdminPasswordChangeTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn('old_password', response.context['form'].errors)
+
+
+class CommissionMemberAdminPermissionsTests(TestCase):
+    def setUp(self):
+        self.commission_member, _, self.temp_password = (
+            User.objects.create_provisioned_user(
+                first_name='Комиссия',
+                last_name='Член',
+                role=User.Role.COMMISSION_MEMBER,
+            )
+        )
+        self.commission_member.change_password('CommissionPass1!')
+        self.admin_user = User.objects.create_superuser(
+            username='admin@bfu.ru',
+            email='admin@bfu.ru',
+            password='AdminPass123!',
+        )
+        self.managed_user, self.managed_username, _ = (
+            User.objects.create_provisioned_user(
+                first_name='Голос',
+                last_name='Ующий',
+                role=User.Role.VOTER,
+            )
+        )
+
+    def test_commission_member_can_open_students_and_applications(self):
+        self.client.force_login(self.commission_member)
+        for url_name in (
+            'admin:students_student_changelist',
+            'admin:applications_application_changelist',
+            'admin:voting_votingsession_changelist',
+            'admin:university_faculty_changelist',
+        ):
+            response = self.client.get(reverse(url_name))
+            self.assertEqual(response.status_code, 200, url_name)
+
+    def test_commission_member_user_changelist_hides_admin_accounts(self):
+        self.client.force_login(self.commission_member)
+        response = self.client.get(reverse('admin:users_user_changelist'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.managed_username)
+        self.assertNotContains(response, self.admin_user.username)
+
+    def test_commission_member_cannot_open_admin_user_change_page(self):
+        self.client.force_login(self.commission_member)
+        response = self.client.get(
+            reverse('admin:users_user_change', args=[self.admin_user.pk]),
+        )
+        self.assertIn(response.status_code, (403, 404, 302))
+
+    def test_commission_member_user_change_hides_password_and_permissions(self):
+        self.client.force_login(self.commission_member)
+        response = self.client.get(
+            reverse('admin:users_user_change', args=[self.managed_user.pk]),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'password_summary')
+        self.assertNotContains(response, 'Права доступа')
+        self.assertNotContains(response, 'is_superuser')
+        self.assertContains(response, 'Временный пароль')
+        self.assertContains(response, 'Сгенерировать новый одноразовый пароль')
+
+    def test_commission_member_disables_reset_button_for_permanent_password(self):
+        self.managed_user.change_password('PermanentPass1!')
+        self.client.force_login(self.commission_member)
+        response = self.client.get(
+            reverse('admin:users_user_change', args=[self.managed_user.pk]),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'cursor:not-allowed')
+        self.assertNotContains(
+            response,
+            reverse(
+                'admin:users_user_reset_temp_password',
+                args=[self.managed_user.pk],
+            ),
+        )
+
+    def test_commission_member_voting_readonly_models(self):
+        self.client.force_login(self.commission_member)
+        for url_name in (
+            'admin:voting_vote_changelist',
+            'admin:voting_sessionstatus_changelist',
+        ):
+            response = self.client.get(reverse(url_name))
+            self.assertEqual(response.status_code, 200, url_name)
+        for url_name in (
+            'admin:voting_vote_add',
+            'admin:voting_sessionstatus_add',
+        ):
+            response = self.client.get(reverse(url_name))
+            self.assertIn(response.status_code, (403, 302), url_name)
+
+    def test_commission_member_can_change_role_only_for_voters(self):
+        peer, peer_username, _ = User.objects.create_provisioned_user(
+            first_name='Друг',
+            last_name='Комиссия',
+            role=User.Role.COMMISSION_MEMBER,
+        )
+        self.client.force_login(self.commission_member)
+
+        voter_response = self.client.get(
+            reverse('admin:users_user_change', args=[self.managed_user.pk]),
+        )
+        self.assertEqual(voter_response.status_code, 200)
+        self.assertContains(voter_response, 'id="id_role"')
+
+        peer_response = self.client.get(
+            reverse('admin:users_user_change', args=[peer.pk]),
+        )
+        self.assertEqual(peer_response.status_code, 200)
+        self.assertNotContains(peer_response, 'id="id_role"')
+        self.assertContains(peer_response, peer_username)
+

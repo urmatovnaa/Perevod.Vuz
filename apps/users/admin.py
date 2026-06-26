@@ -10,7 +10,11 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from unfold.admin import ModelAdmin
 
-from apps.users.admin_messages import add_copyable_credentials_message
+from apps.users.admin_messages import (
+    add_copyable_all_credentials_message,
+    add_copyable_credentials_message,
+)
+from apps.users.admin_permissions import is_commission_member, is_protected_admin_account
 from apps.users.forms import UserAdminPasswordChangeForm
 from apps.users.services.credentials import make_random_password
 
@@ -99,6 +103,26 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UserCreationForm
     form = UserChangeForm
     change_password_form = UserAdminPasswordChangeForm
+
+    COMMISSION_MEMBER_FIELDSETS = (
+        (None, {
+            'fields': (
+                'username',
+                'email',
+                'is_temporary_password',
+                'password_actions',
+            ),
+        }),
+        (
+            'Личная информация',
+            {'fields': ('first_name', 'last_name', 'faculty_id')},
+        ),
+        (
+            'Управление доступом',
+            {'fields': ('role',)},
+        ),
+        ('Даты', {'fields': ('last_login', 'date_joined')}),
+    )
 
     class Media:
         js = ('admin/js/copy_credentials.js',)
@@ -206,6 +230,117 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         )
         return f'{status} | {masked}'
 
+    def _can_generate_temp_password(self, request, user):
+        if not user or not user.pk or is_protected_admin_account(user):
+            return False
+        if request.user.is_superuser:
+            return True
+        if is_commission_member(request):
+            return user.is_temporary_password
+        return True
+
+    def _commission_member_can_manage_user(self, user):
+        return user is not None and not is_protected_admin_account(user)
+
+    def _commission_member_can_change_role(self, user):
+        return user is not None and user.role == User.Role.VOTER
+
+    def get_fieldsets(self, request, obj=None):
+        if is_commission_member(request):
+            if obj is None:
+                return self.add_fieldsets
+            fieldsets = list(self.COMMISSION_MEMBER_FIELDSETS)
+            if not self._commission_member_can_change_role(obj):
+                fieldsets = [
+                    fieldset
+                    for fieldset in fieldsets
+                    if fieldset[0] != 'Управление доступом'
+                ]
+            return fieldsets
+        return super().get_fieldsets(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        if is_commission_member(request) and obj is not None:
+            readonly_fields = (
+                *readonly_fields,
+                'username',
+                'email',
+                'first_name',
+                'last_name',
+                'faculty_id',
+            )
+            if not self._commission_member_can_change_role(obj):
+                readonly_fields = (*readonly_fields, 'role')
+        return tuple(dict.fromkeys(readonly_fields))
+
+    def has_module_permission(self, request):
+        if is_commission_member(request):
+            return True
+        return super().has_module_permission(request)
+
+    def has_add_permission(self, request):
+        if is_commission_member(request):
+            return True
+        return super().has_add_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        if is_commission_member(request):
+            if obj is None:
+                return True
+            return self._commission_member_can_manage_user(obj)
+        return super().has_view_permission(request, obj=obj)
+
+    def has_change_permission(self, request, obj=None):
+        if is_commission_member(request):
+            if obj is None:
+                return True
+            return self._commission_member_can_manage_user(obj)
+        return super().has_change_permission(request, obj=obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if is_commission_member(request):
+            return False
+        return super().has_delete_permission(request, obj=obj)
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if is_commission_member(request):
+            return queryset.exclude(is_superuser=True).exclude(role=User.Role.ADMIN)
+        return queryset
+
+    def get_list_display(self, request):
+        if is_commission_member(request):
+            return tuple(
+                field for field in self.list_display if field != 'is_staff'
+            )
+        return self.list_display
+
+    def get_list_filter(self, request):
+        if is_commission_member(request):
+            return tuple(
+                field for field in self.list_filter if field != 'is_staff'
+            )
+        return self.list_filter
+
+    def user_change_password(self, request, id, form_url=''):
+        if is_commission_member(request):
+            messages.error(
+                request,
+                'Недостаточно прав для смены пароля через эту форму.',
+            )
+            return HttpResponseRedirect(reverse('admin:users_user_changelist'))
+        return super().user_change_password(request, id, form_url=form_url)
+
+    def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
+        self._current_request = request
+        return super().changeform_view(
+            request,
+            object_id,
+            form_url,
+            extra_context=extra_context,
+        )
+
     def get_form(self, request, obj=None, **kwargs):
         if obj is None:
             kwargs.setdefault('form', UserCreationForm)
@@ -213,6 +348,10 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         if change:
+            if is_commission_member(request):
+                original = User.objects.get(pk=obj.pk)
+                if not self._commission_member_can_change_role(original):
+                    obj.role = original.role
             super().save_model(request, obj, form, change)
             return
 
@@ -273,27 +412,47 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         Plain показывается Мастермайнду один раз через flash-сообщение,
         затем существует только в виде хеша. Суперпользователей пропускаем.
         """
+        generated: list[tuple[str, str]] = []
+        warnings_to_show: list[tuple[str, int]] = []
+
         for user in queryset:
             if user.is_superuser:
-                self.message_user(
-                    request,
+                warnings_to_show.append(
                     (
                         f'{user.username}: суперпользователя через этот '
-                        f'action не сбрасываем.'
+                        f'action не сбрасываем.',
+                        messages.WARNING,
                     ),
-                    level=messages.WARNING,
+                )
+                continue
+            if not self._can_generate_temp_password(request, user):
+                warnings_to_show.append(
+                    (
+                        f'{user.username}: сброс доступен только для '
+                        f'пользователей с временным паролем.',
+                        messages.WARNING,
+                    ),
                 )
                 continue
             plain = self._reset_password_for(user)
+            generated.append((user.username, plain))
+
+        if len(generated) >= 2:
+            add_copyable_all_credentials_message(request, generated)
+
+        for username, plain in generated:
             add_copyable_credentials_message(
                 request,
-                login=user.username,
+                login=username,
                 password=plain,
                 prefix=(
-                    f'{user.username}: новый временный пароль сгенерирован. '
+                    f'{username}: новый временный пароль сгенерирован. '
                     f'Передайте пользователю —'
                 ),
             )
+
+        for warning_message, level in warnings_to_show:
+            self.message_user(request, warning_message, level=level)
 
     def get_urls(self):
         """Регистрируем кастомный URL для кнопки сброса пароля прямо в форме."""
@@ -327,6 +486,12 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 'воспользуйтесь стандартной формой смены пароля.',
             )
             return HttpResponseRedirect(change_url)
+        if not self._can_generate_temp_password(request, user):
+            messages.warning(
+                request,
+                'Сброс доступен только для пользователей с временным паролем.',
+            )
+            return HttpResponseRedirect(change_url)
 
         plain = self._reset_password_for(user)
         add_copyable_credentials_message(
@@ -345,10 +510,13 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         """Inline-кнопка под полем `is_temporary_password`."""
         if not obj or not obj.pk:
             return '—'
-        if obj.is_superuser:
+        request = getattr(self, '_current_request', None)
+        if not self._can_generate_temp_password(request, obj):
             return mark_safe(
-                '<span style="color:#9aa0a6">'
-                'Сброс через эту форму недоступен для суперпользователя.'
+                '<span style="display:inline-block;padding:6px 14px;'
+                'border-radius:6px;background:#4b5563;color:#9ca3af;'
+                'font-weight:500;cursor:not-allowed">'
+                'Сгенерировать новый одноразовый пароль'
                 '</span>',
             )
         url = reverse(
