@@ -10,6 +10,7 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from unfold.admin import ModelAdmin
 
+from apps.users.forms import UserAdminPasswordChangeForm
 from apps.users.services.credentials import make_random_password
 
 User = get_user_model()
@@ -96,6 +97,7 @@ class UserChangeForm(DjangoUserChangeForm):
 class UserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UserCreationForm
     form = UserChangeForm
+    change_password_form = UserAdminPasswordChangeForm
 
     list_display = (
         'username',
@@ -256,9 +258,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         Возвращает plain-текст (живёт только в RAM ответа).
         """
         plain = make_random_password(length=10)
-        user.set_password(plain)
-        user.is_temporary_password = True
-        user.save(update_fields=['password', 'is_temporary_password'])
+        user.set_temporary_password(plain)
         return plain
 
     @admin.action(description='Сгенерировать новый одноразовый пароль')
