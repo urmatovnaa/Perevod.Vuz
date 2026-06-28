@@ -1,29 +1,19 @@
 from django.db import models
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db.models import Count, Q
 
-
-class SessionStatus(models.Model):
-    """Статус сессии голосования."""
-    
-    class Meta:
-        verbose_name = 'Статус сессии'
-        verbose_name_plural = 'Статусы сессий'
-        ordering = ['name']
-    
-    name = models.CharField(
-        'Название',
-        max_length=100,
-        unique=True,
-    )
-    
-    def __str__(self) -> str:
-        return self.name
-
+from apps.applications.models import Application
+from apps.university.models import Potok
 
 class VotingSession(models.Model):
     """Сессия голосования."""
-    
+
+    class Status(models.TextChoices):
+        CREATED = 'created', 'Создана'
+        IN_PROGRESS = 'in_progress', 'Идёт'
+        COMPLETED = 'completed', 'Завершена'
+
     class Meta:
         verbose_name = 'Сессия голосования'
         verbose_name_plural = 'Сессии голосования'
@@ -32,11 +22,11 @@ class VotingSession(models.Model):
     date = models.DateField(
         'Дата',
     )
-    status = models.ForeignKey(
-        SessionStatus,
-        on_delete=models.PROTECT,
-        related_name='voting_sessions',
-        verbose_name='Статус',
+    status = models.CharField(
+        'Статус',
+        max_length=20,
+        choices=Status.choices,
+        default=Status.CREATED,
     )
     
     # Связь с голосующими через промежуточную таблицу VotingMember
@@ -49,7 +39,7 @@ class VotingSession(models.Model):
     )
     
     def __str__(self) -> str:
-        return f"Сессия от {self.date} ({self.status.name})"
+        return f"Сессия от {self.date} ({self.get_status_display()})"
 
     def get_total_voters_count(self):
         """Общее количество голосующих в сессии."""
@@ -71,19 +61,71 @@ class VotingSession(models.Model):
 
     def calculate_result_for_application(self, application):
         """
-        Подсчет результатов по заявлению.
+        Высокоэффективный подсчет результатов по заявлению за ОДИН запрос к БД.
         Возвращает (accepted: bool, votes_for: int, votes_against: int)
         """
-        votes = Vote.objects.filter(session=self, application=application)
-        votes_for = votes.filter(decision=True).count()
-        votes_against = votes.filter(decision=False).count()
-        total = votes_for + votes_against
+        # Агрегируем голоса в один проход базы данных
+        result = self.votes.filter(application=application).aggregate(
+            v_for=Count('id', filter=Q(decision=True)),
+            v_against=Count('id', filter=Q(decision=False))
+        )
         
+        votes_for = result['v_for'] or 0
+        votes_against = result['v_against'] or 0
+        total = votes_for + votes_against
+
         if total == 0:
             return None, 0, 0
-        
+
         accepted = votes_for > votes_against
         return accepted, votes_for, votes_against
+    
+    def is_voting_completed(self):
+        """
+        Проверяет, завершено ли голосование по всем заявлениям.
+        Оптимизировано: использует prefetch_related.
+        """
+        total_voters = self.get_total_voters_count()
+        if total_voters == 0:
+            return False
+        
+        applications_count = self.session_applications.count()
+        if applications_count == 0:
+            return False
+            
+        total_votes_needed = applications_count * total_voters
+        return self.votes.count() >= total_votes_needed
+    
+
+class SessionVacancy(models.Model):
+    """Вакантные места, выделенные ректором под конкретную сессию."""
+    voting_session = models.ForeignKey(
+        VotingSession,
+        on_delete=models.CASCADE,
+        related_name='vacancies',
+        verbose_name='Сессия голосования'
+    )
+    potok = models.ForeignKey(
+        Potok,
+        on_delete=models.PROTECT,
+        related_name='session_vacancies',
+        verbose_name='Поток'
+    )
+    budget_places = models.PositiveIntegerField('Бюджетных мест', default=0)
+    paid_places = models.PositiveIntegerField('Платных мест', default=0)
+
+    class Meta:
+        verbose_name = 'Вакантное место сессии'
+        verbose_name_plural = 'Вакантные места сессии'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['voting_session', 'potok'], 
+                name='unique_session_potok_vacancy'
+            )
+        ]
+
+    def __str__(self):
+        return f'{self.potok.name} на сессии {self.voting_session.date}'
 
 
 class VotingMember(models.Model):
@@ -118,19 +160,17 @@ class Vote(models.Model):
     class Meta:
         verbose_name = 'Голос'
         verbose_name_plural = 'Голоса'
-        unique_together = [['application', 'user']]
+        unique_together = [['session', 'application', 'user']]
         ordering = ['-application__reg_number', 'user__username']
     
     session = models.ForeignKey(
         VotingSession,
         on_delete=models.CASCADE,
         related_name='votes',
-        verbose_name='Сессия голосования',
-        null=True, #заглушка
-        blank=True
+        verbose_name='Сессия голосования'
     )
     application = models.ForeignKey(
-        'applications.Application',
+        Application,
         on_delete=models.CASCADE,
         related_name='votes',
         verbose_name='Заявка',

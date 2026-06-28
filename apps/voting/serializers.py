@@ -1,20 +1,25 @@
 from rest_framework import serializers
 from django.db import transaction
+from django.db.models import Count, Q
 
 from .models import (
-    SessionStatus,
     VotingSession,
     VotingMember,
     Vote,
+    SessionVacancy,
 )
 from apps.users.models import User
 from apps.applications.models import Application
+from apps.university.models import Potok
 
 
-class SessionStatusSerializer(serializers.ModelSerializer):
+class SessionVacancySerializer(serializers.ModelSerializer):
+    potok_name = serializers.CharField(source='potok.name', read_only=True)
+    profile_name = serializers.CharField(source='potok.profile.name', read_only=True)
+    
     class Meta:
-        model = SessionStatus
-        fields = '__all__'
+        model = SessionVacancy
+        fields = ['id', 'potok', 'potok_name', 'profile_name', 'budget_places', 'paid_places']
 
 
 class VotingMemberSerializer(serializers.ModelSerializer):
@@ -29,7 +34,7 @@ class VotingMemberSerializer(serializers.ModelSerializer):
 
 
 class VotingSessionSerializer(serializers.ModelSerializer):
-    status_name = serializers.CharField(source='status.name', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
     
     # Write-only поля для создания/обновления
     voter_ids = serializers.PrimaryKeyRelatedField(
@@ -45,10 +50,12 @@ class VotingSessionSerializer(serializers.ModelSerializer):
         required=False,
         write_only=True,
     )
-    
+    vacancies = SessionVacancySerializer(many=True, required=False, write_only=True)
+
     # Read-only поля для детального отображения
     voters_details = serializers.SerializerMethodField()
     applications_details = serializers.SerializerMethodField()
+    vacancies_details = serializers.SerializerMethodField()
     voters_count = serializers.SerializerMethodField()
     applications_count = serializers.SerializerMethodField()
     total_votes_count = serializers.SerializerMethodField()
@@ -57,14 +64,12 @@ class VotingSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = VotingSession
         fields = [
-            'id', 'date', 'status', 'status_name',
-            'created_at', 'updated_at',
-            'voter_ids', 'application_ids',
-            'voters_details', 'applications_details',
+            'id', 'date', 'status', 'status_display',
+            'voter_ids', 'application_ids', 'vacancies',
+            'voters_details', 'applications_details', 'vacancies_details',
             'voters_count', 'applications_count',
             'total_votes_count', 'is_voting_completed',
         ]
-        read_only_fields = ['created_at', 'updated_at']
     
     def get_voters_details(self, obj):
         """Возвращает детальную информацию о голосующих в сессии."""
@@ -77,6 +82,11 @@ class VotingSessionSerializer(serializers.ModelSerializer):
         from apps.applications.serializers import ApplicationListSerializer
         return ApplicationListSerializer(applications, many=True).data
     
+    def get_vacancies_details(self, obj):
+        """Возвращает детальную информацию о вакантных местах сессии."""
+        vacancies = obj.vacancies.all().select_related('potok__profile')
+        return SessionVacancySerializer(vacancies, many=True).data
+    
     def get_voters_count(self, obj):
         return obj.voters.count()
     
@@ -88,16 +98,14 @@ class VotingSessionSerializer(serializers.ModelSerializer):
     
     def get_is_voting_completed(self, obj):
         """Проверяет, завершено ли голосование по всем заявлениям."""
-        if obj.voters.count() == 0 or obj.session_applications.count() == 0:
-            return False
-        total_votes_needed = obj.session_applications.count() * obj.voters.count()
-        return obj.votes.count() >= total_votes_needed
+        return obj.is_voting_completed()
     
     def create(self, validated_data):
         """Создание сессии с добавлением заявлений и голосующих."""
         voters = validated_data.pop('voters', [])
         application_ids = validated_data.pop('application_ids', [])
-        
+        vacancies_data = validated_data.pop('vacancies', [])
+
         with transaction.atomic():
             session = VotingSession.objects.create(**validated_data)
             
@@ -113,14 +121,21 @@ class VotingSessionSerializer(serializers.ModelSerializer):
             for app in applications:
                 app.voting_session = session
                 app.save(update_fields=['voting_session'])
-        
+
+            # Добавляем вакантные места
+            for vacancy_data in vacancies_data:
+                SessionVacancy.objects.create(
+                    voting_session=session,
+                    **vacancy_data
+                )
         return session
     
     def update(self, instance, validated_data):
         """Обновление сессии."""
         voters = validated_data.pop('voters', None)
         application_ids = validated_data.pop('application_ids', None)
-        
+        vacancies_data = validated_data.pop('vacancies', None)
+
         with transaction.atomic():
             # Обновляем основные поля
             for attr, value in validated_data.items():
@@ -145,7 +160,15 @@ class VotingSessionSerializer(serializers.ModelSerializer):
                 for app in applications:
                     app.voting_session = instance
                     app.save(update_fields=['voting_session'])
-        
+
+            if vacancies_data is not None:
+                instance.vacancies.all().delete()
+                for vacancy_data in vacancies_data:
+                    SessionVacancy.objects.create(
+                        voting_session=instance,
+                        **vacancy_data
+                    )
+
         return instance
 
 
@@ -162,9 +185,8 @@ class VoteSerializer(serializers.ModelSerializer):
             'user_username', 'user_email',
             'application_reg_number',
             'decision', 'decision_display',
-            'created_at',
         ]
-        read_only_fields = ['id', 'created_at', 'user']
+        read_only_fields = ['id', 'user']
     
     def get_decision_display(self, obj):
         return 'За' if obj.decision else 'Против'
@@ -209,9 +231,5 @@ class VoteCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Vote
-        fields = ['id', 'session', 'application', 'decision', 'created_at']
+        fields = ['id', 'session', 'application', 'decision']
         read_only_fields = ['id', 'created_at']
-    
-    def validate(self, data):
-        # Проверки будут выполнены в базовом сериализаторе
-        return data

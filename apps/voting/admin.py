@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth import get_user_model
 from unfold.admin import TabularInline
 
 from apps.users.admin_permissions import (
@@ -8,22 +9,35 @@ from apps.users.admin_permissions import (
 )
 
 from .models import (
-    SessionStatus,
     VotingSession,
     VotingMember,
     Vote,
+    SessionVacancy,
 )
 from apps.applications.models import Application
+
+User = get_user_model()
 
 
 class VotingMemberInline(TabularInline):
     """Inline для голосующих в сессии."""
     model = VotingMember
     extra = 1
+    fk_name = 'voting_session'
     verbose_name = 'Голосующий'
     verbose_name_plural = 'Голосующие в сессии'
     autocomplete_fields = ('user',)
     fields = ('user',)
+
+
+class SessionVacancyInline(TabularInline):
+    model = SessionVacancy
+    extra = 1
+    fk_name = 'voting_session'
+    verbose_name = 'Вакантное место'
+    verbose_name_plural = 'Вакантные места сессии'
+    autocomplete_fields = ('potok',)
+    fields = ('potok', 'budget_places', 'paid_places')
 
 
 class ApplicationInline(TabularInline):
@@ -41,21 +55,16 @@ class ApplicationInline(TabularInline):
         return False
 
 
-@admin.register(SessionStatus)
-class SessionStatusAdmin(CommissionMemberReadOnlyModelAdmin):
-    list_display = ('id', 'name')
-    search_fields = ('name',)
-
-
 @admin.register(VotingSession)
 class VotingSessionAdmin(CommissionMemberModelAdmin):
     list_display = ('id', 'date', 'status', 'get_voters_count', 'get_applications_count')
     list_filter = ('status', 'date')
-    search_fields = ('status__name',)
+    search_fields = ('date',)
     date_hierarchy = 'date'
 
     inlines = [
         VotingMemberInline,
+        SessionVacancyInline,
     ]
 
     fieldsets = (
@@ -77,7 +86,7 @@ class VotingSessionAdmin(CommissionMemberModelAdmin):
 class VotingMemberAdmin(CommissionMemberModelAdmin):
     list_display = ('id', 'voting_session', 'user')
     list_filter = ('voting_session__status',)
-    search_fields = ('user__username', 'user__email', 'voting_session__date')
+    search_fields = ('user__username', 'user__email')
     autocomplete_fields = ('user', 'voting_session')
 
 
@@ -97,3 +106,11 @@ class VoteAdmin(CommissionMemberReadOnlyModelAdmin):
             return super().changelist_view(request, extra_context=extra_context)
         finally:
             self.list_editable = original_list_editable
+
+
+@admin.register(SessionVacancy)
+class SessionVacancyAdmin(CommissionMemberModelAdmin):
+    list_display = ('id', 'voting_session', 'potok', 'budget_places', 'paid_places')
+    list_filter = ('voting_session__status',)
+    search_fields = ('potok__name',)
+    autocomplete_fields = ('voting_session', 'potok')
