@@ -6,17 +6,17 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from .models import (
-    SessionStatus,
     VotingSession,
     VotingMember,
     Vote,
+    SessionVacancy,
 )
 from .serializers import (
-    SessionStatusSerializer,
     VotingSessionSerializer,
     VotingMemberSerializer,
     VoteSerializer,
     VoteCreateSerializer,
+    SessionVacancySerializer,
 )
 from apps.users.permissions import IsRegistrationCompleted
 from apps.applications.models import Application
@@ -50,13 +50,6 @@ class IsAdminOnly(BasePermission):
         if request.user.is_superuser:
             return True
         return request.user.role == 'admin'
-
-
-class SessionStatusViewSet(viewsets.ModelViewSet):
-    """CRUD для статусов сессий."""
-    queryset = SessionStatus.objects.all()
-    serializer_class = SessionStatusSerializer
-    permission_classes = [IsRegistrationCompleted, IsAdminOrCommissionMember]
 
 
 class VotingSessionViewSet(viewsets.ModelViewSet):
@@ -188,6 +181,45 @@ class VotingSessionViewSet(viewsets.ModelViewSet):
         from apps.applications.serializers import ApplicationListSerializer
         serializer = ApplicationListSerializer(applications, many=True)
         return Response(serializer.data)
+    
+    @action(detail=True, methods=['get'], url_path='results')
+    def results(self, request, pk=None):
+        """
+        Получить результаты голосования по сессии.
+        GET /api/v1/voting-sessions/{id}/results/
+        """
+        session = self.get_object()
+        
+        # Проверяем права
+        user = request.user
+        if user.role not in ('admin', 'commission_member') and not user.is_superuser:
+            return Response(
+                {'detail': 'У вас нет доступа к результатам голосования'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        results = []
+        applications = session.session_applications.all().select_related('student', 'potok')
+        
+        for app in applications:
+            accepted, votes_for, votes_against = session.calculate_result_for_application(app)
+            results.append({
+                'application_id': app.id,
+                'reg_number': app.reg_number,
+                'student': str(app.student),
+                'potok': str(app.potok) if app.potok else None,
+                'votes_for': votes_for,
+                'votes_against': votes_against,
+                'accepted': accepted,
+            })
+        
+        return Response({
+            'session_id': session.id,
+            'date': session.date,
+            'status': session.status,
+            'total_voters': session.get_total_voters_count(),
+            'results': results,
+        })
 
 
 class VotingMemberViewSet(viewsets.ModelViewSet):
@@ -266,3 +298,9 @@ class VoteViewSet(viewsets.ModelViewSet):
                 application.verdict = Application.Verdict.REJECT
             
             application.save(update_fields=['verdict'])
+
+class SessionVacancyViewSet(viewsets.ModelViewSet):
+    """CRUD для вакантных мест сессии."""
+    queryset = SessionVacancy.objects.all().select_related('voting_session', 'potok__profile')
+    serializer_class = SessionVacancySerializer
+    permission_classes = [IsRegistrationCompleted, IsAdminOnly]
