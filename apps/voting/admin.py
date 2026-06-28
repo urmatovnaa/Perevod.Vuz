@@ -2,10 +2,10 @@ from django.contrib import admin
 from unfold.admin import ModelAdmin, TabularInline
 
 from .models import (
-    SessionStatus,
     VotingSession,
     VotingMember,
     Vote,
+    SessionVacancy,
 )
 from apps.applications.models import Application
 
@@ -18,6 +18,15 @@ class VotingMemberInline(TabularInline):
     verbose_name_plural = 'Голосующие в сессии'
     autocomplete_fields = ('user',)
     fields = ('user',)
+
+
+class SessionVacancyInline(TabularInline):
+    model = SessionVacancy
+    extra = 1
+    verbose_name = 'Вакантное место'
+    verbose_name_plural = 'Вакантные места сессии'
+    autocomplete_fields = ('potok',)
+    fields = ('potok', 'budget_places', 'paid_places')
 
 
 class ApplicationInline(TabularInline):
@@ -35,21 +44,16 @@ class ApplicationInline(TabularInline):
         return False
 
 
-@admin.register(SessionStatus)
-class SessionStatusAdmin(ModelAdmin):
-    list_display = ('id', 'name')
-    search_fields = ('name',)
-
-
 @admin.register(VotingSession)
 class VotingSessionAdmin(ModelAdmin):
     list_display = ('id', 'date', 'status', 'get_voters_count', 'get_applications_count')
     list_filter = ('status', 'date')
-    search_fields = ('status__name',)
+    search_fields = ('date',)
     date_hierarchy = 'date'
 
     inlines = [
         VotingMemberInline,
+        SessionVacancyInline,
     ]
 
     fieldsets = (
@@ -71,7 +75,7 @@ class VotingSessionAdmin(ModelAdmin):
 class VotingMemberAdmin(ModelAdmin):
     list_display = ('id', 'voting_session', 'user')
     list_filter = ('voting_session__status',)
-    search_fields = ('user__username', 'user__email', 'voting_session__date')
+    search_fields = ('user__username', 'user__email')
     autocomplete_fields = ('user', 'voting_session')
 
 
@@ -82,3 +86,11 @@ class VoteAdmin(ModelAdmin):
     search_fields = ('application__reg_number', 'user__username', 'user__email')
     list_editable = ('decision',)
     autocomplete_fields = ('user', 'application', 'session', )
+
+
+@admin.register(SessionVacancy)
+class SessionVacancyAdmin(ModelAdmin):
+    list_display = ('id', 'voting_session', 'potok', 'budget_places', 'paid_places')
+    list_filter = ('voting_session__status',)
+    search_fields = ('potok__name',)
+    autocomplete_fields = ('voting_session', 'potok')
