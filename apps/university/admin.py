@@ -11,10 +11,8 @@ from .models import (
     Fgos,
     Potok,
     Profile,
-    ProfileStudyForm,
     Specialty,
     SpecialtyEducationLevel,
-    StudyForm,
     University
 )
 
@@ -23,12 +21,6 @@ from .models import (
 class FacultyAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'dean_last_name', 'dean_first_name', 'dean_patronymic')
     search_fields = ('name', 'dean_last_name', 'dean_first_name', 'dean_patronymic')
-
-
-@admin.register(StudyForm)
-class StudyFormAdmin(CommissionMemberModelAdmin):
-    list_display = ('name',)
-    search_fields = ('name',)
 
 
 @admin.register(EducationLevel)
@@ -60,23 +52,13 @@ class FgosAdmin(CommissionMemberModelAdmin):
     search_fields = ('name',)
 
 
-# Изменено наследование на TabularInline из unfold
-class ProfileStudyFormInline(TabularInline):
-    """Inline для форм обучения профиля"""
-    model = ProfileStudyForm
-    extra = 1
-    verbose_name = 'форма обучения'
-    verbose_name_plural = 'формы обучения'
-
-
 @admin.register(Profile)
 class ProfileAdmin(CommissionMemberModelAdmin):
     # Заменили системный get_languages_display на наш кастомный метод display_languages
-    list_display = ('name', 'specialty', 'fgos', 'study_years', 'display_languages')
+    list_display = ('name', 'specialty', 'fgos', 'study_years', 'display_languages', 'display_study_forms')
     list_filter = ('fgos',)
     search_fields = ('name',)
     autocomplete_fields= ('specialty', 'fgos')
-    inlines = [ProfileStudyFormInline]
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
@@ -87,6 +69,13 @@ class ProfileAdmin(CommissionMemberModelAdmin):
             label='Языки владения',
             required=False
         )
+
+        form.base_fields['study_forms'] = forms.MultipleChoiceField(
+            choices=Profile.StudyForm.choices,
+            widget=UnfoldAdminSelectMultipleWidget,
+            label='Формы обучения',
+            required=False
+        )
         return form
 
     @admin.display(description='Языки владения')
@@ -95,12 +84,20 @@ class ProfileAdmin(CommissionMemberModelAdmin):
             return "-"
         choices_dict = dict(Profile.Language.choices)
         return ", ".join([choices_dict.get(lang, lang) for lang in obj.languages])
+    
+    @admin.display(description='Формы обучения')
+    def display_study_forms(self, obj):
+        if not obj.study_forms:
+            return "-"
+        choices_dict = dict(Profile.StudyForm.choices)
+        return ", ".join([choices_dict.get(form, form) for form in obj.study_forms])
 
 
 @admin.register(Potok)
 class PotokAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'profile', 'budget_places', 'paid_places')
     list_filter = ('profile',)
+    search_fields = ('name', 'profile__name')
     autocomplete_fields= ('profile', )
 
 @admin.register(University)
