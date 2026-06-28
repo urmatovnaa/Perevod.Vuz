@@ -26,7 +26,9 @@ urlpatterns = [
     
     # Все модули первой версии API живут под одним префиксом v1
     path("api/v1/", include("apps.users.urls")),      
-    path("api/v1/", include("apps.students.urls")),   
+    path("api/v1/", include("apps.students.urls")),
+    path("api/v1/", include("apps.university.urls")),
+    path("api/v1/", include("apps.voting.urls")),   
     
     path("api/v1/auth/token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
