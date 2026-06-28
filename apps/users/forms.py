@@ -1,8 +1,13 @@
+from django import forms
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from unfold.forms import AdminOwnPasswordChangeForm as UnfoldAdminOwnPasswordChangeForm
 from unfold.forms import AdminPasswordChangeForm as UnfoldAdminPasswordChangeForm
+from unfold.widgets import UnfoldAdminTextInputWidget
 
 from apps.users.services.password import change_user_password, validate_password_change
+
+User = get_user_model()
 
 _OWN_FORM_FIELD_MAP = {
     'new_password_confirm': 'new_password2',
@@ -78,3 +83,42 @@ class UserAdminPasswordChangeForm(UnfoldAdminPasswordChangeForm):
             require_current_password=False,
         )
         return self.user
+
+
+class MyAccountForm(forms.ModelForm):
+    """Редактирование своего профиля в Django admin."""
+
+    class Meta:
+        model = User
+        fields = ('email', 'first_name', 'last_name')
+        widgets = {
+            'email': UnfoldAdminTextInputWidget,
+            'first_name': UnfoldAdminTextInputWidget,
+            'last_name': UnfoldAdminTextInputWidget,
+        }
+        labels = {
+            'email': 'Email',
+            'first_name': 'Имя',
+            'last_name': 'Фамилия',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['email'].required = False
+        for field_name in ('email', 'first_name', 'last_name'):
+            self.fields[field_name].widget.attrs.setdefault(
+                'placeholder',
+                'Не указано' if field_name == 'email' else '',
+            )
+
+    def clean_email(self):
+        email = self.cleaned_data.get('email')
+        if not email:
+            return email
+        normalized = email.strip().lower()
+        qs = User.objects.filter(email__iexact=normalized).exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError(
+                'Этот email уже используется другим пользователем.',
+            )
+        return normalized
