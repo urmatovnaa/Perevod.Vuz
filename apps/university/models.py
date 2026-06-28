@@ -26,19 +26,7 @@ class Faculty(models.Model):
 
     def __str__(self) -> str:
         return self.name
-
-
-
-class StudyForm(models.Model):
-    name = models.CharField('название', max_length=255)
-
-    class Meta:
-        verbose_name = 'форма обучения'
-        verbose_name_plural = 'формы обучения'
-
-    def __str__(self) -> str:
-        return self.name
-
+    
 
 class EducationLevel(models.Model):
     name = models.CharField('название', max_length=255)
@@ -114,7 +102,13 @@ class Profile(models.Model):
         ENGLISH = 'en', 'Английский'
         DEUTCH = 'de', 'Немецкий'
         OTHER = 'other', 'Другой'
-        
+
+    class StudyForm(models.TextChoices):
+        FULL_TIME = 'full_time', 'Очная'
+        PART_TIME = 'part_time', 'Заочная'
+        PART_TIME_EXTENDED = 'part_time_extended', 'Очно-заочная'
+        EVENING = 'evening', 'Вечерняя'
+    
     specialty = models.ForeignKey(
         Specialty,
         on_delete=models.CASCADE,
@@ -137,6 +131,11 @@ class Profile(models.Model):
         verbose_name='Языки владения',
         default=list
     )
+    study_forms = models.JSONField(
+        'Формы обучения',
+        default=list,
+        help_text='Список форм обучения для этого профиля'
+    )
 
     class Meta:
         verbose_name = 'профиль'
@@ -144,34 +143,6 @@ class Profile(models.Model):
 
     def __str__(self) -> str:
         return self.name
-
-
-class ProfileStudyForm(models.Model):
-    profile = models.ForeignKey(
-        Profile,
-        on_delete=models.CASCADE,
-        related_name='profile_study_forms',
-        verbose_name='профиль',
-    )
-    study_form = models.ForeignKey(
-        StudyForm,
-        on_delete=models.CASCADE,
-        related_name='profile_study_forms',
-        verbose_name='форма обучения',
-    )
-
-    class Meta:
-        verbose_name = 'форма обучения профиля'
-        verbose_name_plural = 'формы обучения профиля'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['profile', 'study_form'],
-                name='university_profile_study_form_unique',
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f'{self.profile} - {self.study_form}'
 
 
 class Potok(models.Model):
