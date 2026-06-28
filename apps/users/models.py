@@ -65,7 +65,8 @@ class User(AbstractUser):
         """
         Смена пароля пользователем или администратором.
 
-        Если is_temporary_password == True → сбрасываем в False.
+        Если is_temporary_password == True → сбрасываем в False:
+        пользователь больше не на одноразовом пароле.
         """
         self.set_password(raw_password)
         update_fields = ['password']
@@ -81,7 +82,10 @@ class User(AbstractUser):
         return self
 
     def set_temporary_password(self, raw_password, *, commit=True):
-        """Выдать одноразовый пароль (создание / кнопка сброса в admin)."""
+        """
+        Выдать новый одноразовый пароль (кнопка/ action в admin).
+        Явно ставим is_temporary_password = True.
+        """
         self.set_password(raw_password)
         self.is_temporary_password = True
         if commit:

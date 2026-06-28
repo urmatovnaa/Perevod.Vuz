@@ -1,5 +1,8 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+
+from apps.users.services.password import change_user_password, validate_password_change
 
 User = get_user_model()
 
@@ -101,7 +104,7 @@ class ProvisionedUserCreateSerializer(serializers.Serializer):
             'message': (
                 'Передайте логин и одноразовый пароль пользователю один раз. '
                 'При первом входе он сменит пароль через '
-                '/api/users/complete-registration/.'
+                'POST /api/v1/users/complete-registration/ (или /api/users/complete-registration/).'
             ),
         }
 
@@ -110,14 +113,27 @@ class CompleteRegistrationSerializer(serializers.Serializer):
     """
     Завершение регистрации после первого входа.
 
-    Обязательно: `new_password` — пользователь МЕНЯЕТ временный пароль.
+    Обязательно: `new_password` и `new_password_confirm` — без старого пароля.
     Опционально: `email` — пользователь может сразу привязать свой email
     или сделать это позже через `PATCH /api/users/me/`.
     После сохранения сбрасывается `is_temporary_password`.
     """
 
     new_password = serializers.CharField(write_only=True, min_length=8)
+    new_password_confirm = serializers.CharField(write_only=True, min_length=8)
     email = serializers.EmailField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        try:
+            validate_password_change(
+                user,
+                new_password=attrs['new_password'],
+                new_password_confirm=attrs['new_password_confirm'],
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(getattr(exc, 'message_dict', exc.messages)) from exc
+        return attrs
 
     def validate_email(self, value):
         if not value:
@@ -135,15 +151,15 @@ class CompleteRegistrationSerializer(serializers.Serializer):
 
     def save(self, **kwargs):
         user = self.context['request'].user
-        user.set_password(self.validated_data['new_password'])
-        update_fields = ['password', 'is_temporary_password']
         new_email = self.validated_data.get('email')
         if new_email:
             user.email = new_email
-            update_fields.append('email')
-        user.is_temporary_password = False
-        user.save(update_fields=update_fields)
-        return user
+        return change_user_password(
+            user,
+            new_password=self.validated_data['new_password'],
+            new_password_confirm=self.validated_data['new_password_confirm'],
+            extra_update_fields=['email'] if new_email else None,
+        )
 
 
 class MeSerializer(serializers.ModelSerializer):
@@ -182,23 +198,35 @@ class MeSerializer(serializers.ModelSerializer):
 
 
 class ChangePasswordSerializer(serializers.Serializer):
-    """Сменить пароль по `old_password` (для уже зарегистрированных)."""
+    """
+    Смена пароля.
 
-    old_password = serializers.CharField(write_only=True)
+    * is_temporary_password=True → только new_password + new_password_confirm.
+    * is_temporary_password=False → old_password + new_password + new_password_confirm.
+    """
+
+    old_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     new_password = serializers.CharField(write_only=True, min_length=8)
+    new_password_confirm = serializers.CharField(write_only=True, min_length=8)
 
-    def validate_old_password(self, value):
+    def validate(self, attrs):
         user = self.context['request'].user
-        if not user.check_password(value):
-            raise serializers.ValidationError('Неверный текущий пароль.')
-        return value
+        try:
+            validate_password_change(
+                user,
+                new_password=attrs['new_password'],
+                new_password_confirm=attrs['new_password_confirm'],
+                old_password=attrs.get('old_password'),
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(getattr(exc, 'message_dict', exc.messages)) from exc
+        return attrs
 
     def save(self, **kwargs):
         user = self.context['request'].user
-        user.set_password(self.validated_data['new_password'])
-        if user.is_temporary_password:
-            user.is_temporary_password = False
-            user.save(update_fields=['password', 'is_temporary_password'])
-        else:
-            user.save(update_fields=['password'])
-        return user
+        return change_user_password(
+            user,
+            new_password=self.validated_data['new_password'],
+            new_password_confirm=self.validated_data['new_password_confirm'],
+            old_password=self.validated_data.get('old_password'),
+        )

@@ -1,16 +1,16 @@
-from django import forms
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from unfold.forms import AdminOwnPasswordChangeForm as UnfoldAdminOwnPasswordChangeForm
 from unfold.forms import AdminPasswordChangeForm as UnfoldAdminPasswordChangeForm
-from unfold.widgets import UnfoldAdminTextInputWidget
 
 from apps.users.services.password import change_user_password, validate_password_change
 
-User = get_user_model()
-
 _OWN_FORM_FIELD_MAP = {
     'new_password_confirm': 'new_password2',
+    'old_password': 'old_password',
+}
+
+_STAFF_FORM_FIELD_MAP = {
+    'new_password_confirm': 'password2',
     'old_password': 'old_password',
 }
 
@@ -29,7 +29,7 @@ class UserOwnPasswordChangeForm(UnfoldAdminOwnPasswordChangeForm):
     """
     Смена своего пароля в /admin/password_change/ (Unfold).
 
-    is_temporary_password=True → без old_password (в т.ч. после кнопки сброса в admin).
+    Делегирует правила в apps.users.services.password — те же, что у API.
     """
 
     def __init__(self, user, *args, **kwargs):
@@ -64,7 +64,11 @@ class UserOwnPasswordChangeForm(UnfoldAdminOwnPasswordChangeForm):
 
 
 class UserAdminPasswordChangeForm(UnfoldAdminPasswordChangeForm):
-    """Staff меняет пароль другого пользователя — без старого пароля."""
+    """
+    Смена пароля другого пользователя staff-ом в админке.
+
+    Старый пароль не запрашивается — это привилегированная операция.
+    """
 
     def save(self, commit=True):
         change_user_password(
@@ -74,42 +78,3 @@ class UserAdminPasswordChangeForm(UnfoldAdminPasswordChangeForm):
             require_current_password=False,
         )
         return self.user
-
-
-class MyAccountForm(forms.ModelForm):
-    """Редактирование своего профиля в Django admin."""
-
-    class Meta:
-        model = User
-        fields = ('email', 'first_name', 'last_name')
-        widgets = {
-            'email': UnfoldAdminTextInputWidget,
-            'first_name': UnfoldAdminTextInputWidget,
-            'last_name': UnfoldAdminTextInputWidget,
-        }
-        labels = {
-            'email': 'Email',
-            'first_name': 'Имя',
-            'last_name': 'Фамилия',
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['email'].required = False
-        for field_name in ('email', 'first_name', 'last_name'):
-            self.fields[field_name].widget.attrs.setdefault(
-                'placeholder',
-                'Не указано' if field_name == 'email' else '',
-            )
-
-    def clean_email(self):
-        email = self.cleaned_data.get('email')
-        if not email:
-            return email
-        normalized = email.strip().lower()
-        qs = User.objects.filter(email__iexact=normalized).exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise forms.ValidationError(
-                'Этот email уже используется другим пользователем.',
-            )
-        return normalized

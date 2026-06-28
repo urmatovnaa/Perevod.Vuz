@@ -118,7 +118,12 @@ class UserViewSet(ModelViewSet):
 
     @action(detail=False, methods=['post'], url_path='change-password')
     def change_password(self, request):
-        """Смена пароля по `old_password`/`new_password`."""
+        """
+        Смена пароля.
+
+        Временный пароль: new_password + new_password_confirm (без old_password).
+        Постоянный пароль: old_password + new_password + new_password_confirm.
+        """
         serializer = ChangePasswordSerializer(
             data=request.data,
             context={'request': request},
