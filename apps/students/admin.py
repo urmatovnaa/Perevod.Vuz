@@ -1,7 +1,9 @@
 from django import forms
 from django.contrib import admin
-from unfold.admin import ModelAdmin, StackedInline, TabularInline
+from unfold.admin import StackedInline, TabularInline
 from unfold.widgets import UnfoldAdminSelectMultipleWidget
+
+from apps.users.admin_permissions import CommissionMemberModelAdmin
 
 from .models import (
     Citizenship,
@@ -32,7 +34,7 @@ class StudentHistoryInline(StackedInline):
 
 
 @admin.register(Student)
-class StudentAdmin(ModelAdmin):
+class StudentAdmin(CommissionMemberModelAdmin):
     list_display = ("last_name", "first_name", "patronymic", "get_snils_display")
     search_fields = ("last_name", "first_name", "patronymic", "snils")
     list_filter = ("languages", "citizenships")
@@ -60,10 +62,10 @@ class StudentAdmin(ModelAdmin):
 
 
 @admin.register(Citizenship)
-class CitizenshipAdmin(ModelAdmin):
-    search_fields = ("name",)
+class CitizenshipAdmin(CommissionMemberModelAdmin):
+    search_fields = ('name',)
 
 
 @admin.register(EventType)
-class EventTypeAdmin(ModelAdmin):
+class EventTypeAdmin(CommissionMemberModelAdmin):
     search_fields = ("name",)

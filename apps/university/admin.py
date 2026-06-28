@@ -1,7 +1,9 @@
 from django import forms
 from django.contrib import admin
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import TabularInline
 from unfold.widgets import UnfoldAdminSelectMultipleWidget
+
+from apps.users.admin_permissions import CommissionMemberModelAdmin
 
 from .models import (
     EducationLevel,
@@ -18,19 +20,19 @@ from .models import (
 
 
 @admin.register(Faculty)
-class FacultyAdmin(ModelAdmin):
+class FacultyAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'dean_last_name', 'dean_first_name', 'dean_patronymic')
     search_fields = ('name', 'dean_last_name', 'dean_first_name', 'dean_patronymic')
 
 
 @admin.register(StudyForm)
-class StudyFormAdmin(ModelAdmin):
+class StudyFormAdmin(CommissionMemberModelAdmin):
     list_display = ('name',)
     search_fields = ('name',)
 
 
 @admin.register(EducationLevel)
-class EducationLevelAdmin(ModelAdmin):
+class EducationLevelAdmin(CommissionMemberModelAdmin):
     list_display = ('name',)
     search_fields = ('name',)
 
@@ -45,7 +47,7 @@ class SpecialtyEducationLevelInline(TabularInline):
 
 
 @admin.register(Specialty)
-class SpecialtyAdmin(ModelAdmin):
+class SpecialtyAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'faculty', 'specialty_code')
     list_filter = ('faculty',)
     search_fields = ('name', 'specialty_code')
@@ -54,7 +56,7 @@ class SpecialtyAdmin(ModelAdmin):
 
 
 @admin.register(Fgos)
-class FgosAdmin(ModelAdmin):
+class FgosAdmin(CommissionMemberModelAdmin):
     search_fields = ('name',)
 
 
@@ -68,7 +70,7 @@ class ProfileStudyFormInline(TabularInline):
 
 
 @admin.register(Profile)
-class ProfileAdmin(ModelAdmin):
+class ProfileAdmin(CommissionMemberModelAdmin):
     # Заменили системный get_languages_display на наш кастомный метод display_languages
     list_display = ('name', 'specialty', 'fgos', 'study_years', 'display_languages')
     list_filter = ('fgos',)
@@ -96,11 +98,11 @@ class ProfileAdmin(ModelAdmin):
 
 
 @admin.register(Potok)
-class PotokAdmin(ModelAdmin):
+class PotokAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'profile', 'budget_places', 'paid_places')
     list_filter = ('profile',)
     autocomplete_fields= ('profile', )
 
 @admin.register(University)
-class UniversityAdmin(ModelAdmin):
+class UniversityAdmin(CommissionMemberModelAdmin):
     search_fields = ('name',)
