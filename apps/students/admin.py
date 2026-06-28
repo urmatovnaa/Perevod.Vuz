@@ -18,6 +18,7 @@ class StudentCitizenshipInline(TabularInline):
     """Inline для гражданств студента (в виде компактной таблицы)"""
 
     model = StudentCitizenship
+    fk_name = 'student'
     extra = 1
     verbose_name = "гражданство"
     verbose_name_plural = "гражданства"
@@ -27,6 +28,7 @@ class StudentHistoryInline(StackedInline):
     """Inline для истории студента (блоками друг под другом)"""
 
     model = StudentHistory
+    fk_name = 'student'
     extra = 1
     verbose_name = "запись в истории"
     verbose_name_plural = "история студента"
