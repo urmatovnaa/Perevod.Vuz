@@ -21,13 +21,22 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.users.views import CustomTokenObtainPairView
 
+
+# Формируем списки путей для версии v1
+api_v1_urlpatterns = [
+    path('', include('apps.users.urls')),
+    path('', include('apps.students.urls')),
+    path('', include('apps.applications.urls')),
+    path('', include('apps.voting.urls')),
+    path('', include('apps.university.urls')),
+]
+
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     
-    # Все модули первой версии API живут под одним префиксом v1
-    path("api/v1/", include("apps.users.urls")),      
-    path("api/v1/", include("apps.students.urls")),   
-    
+    path('api/v1/', include(api_v1_urlpatterns)),
+
     path("api/v1/auth/token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     
