@@ -189,8 +189,9 @@ class Transfer(models.Model):
     profile = models.CharField('профиль', max_length=255)
     study_forms = models.JSONField(
         'Формы обучения',
-        default=list,
-        help_text='Список форм обучения для этого профиля'
+        max_length=20,
+        choices=StudyForm.choices,
+        default=StudyForm.FULL_TIME
     )
 
     class Meta:

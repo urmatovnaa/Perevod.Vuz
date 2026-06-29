@@ -18,7 +18,7 @@ class GradesInline(TabularInline):
 class TransferInline(TabularInline):
     model = Transfer
     fk_name = 'application'
-    fields = ('university', 'specialty', 'profile', 'study_form')
+    fields = ('university', 'specialty', 'profile', 'study_forms')
     extra = 0
     max_num = 1
     can_delete = False
