@@ -48,22 +48,6 @@ class Specialty(models.Model):
     )
     specialty_code = models.CharField('код специальности', max_length=100)
     name = models.CharField('название специальности', max_length=255)
-
-    class Meta:
-        verbose_name = 'специальность'
-        verbose_name_plural = 'специальности'
-
-    def __str__(self) -> str:
-        return self.name
-
-
-class SpecialtyEducationLevel(models.Model):
-    specialty = models.ForeignKey(
-        Specialty,
-        on_delete=models.CASCADE,
-        related_name='specialty_education_levels',
-        verbose_name='специальность',
-    )
     education_level = models.ForeignKey(
         EducationLevel,
         on_delete=models.CASCADE,
@@ -72,17 +56,11 @@ class SpecialtyEducationLevel(models.Model):
     )
 
     class Meta:
-        verbose_name = 'уровень обучения специальности'
-        verbose_name_plural = 'уровни обучения специальности'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['specialty', 'education_level'],
-                name='university_specialty_education_level_unique',
-            ),
-        ]
+        verbose_name = 'специальность'
+        verbose_name_plural = 'специальности'
 
     def __str__(self) -> str:
-        return f'{self.specialty} - {self.education_level}'
+        return self.name
 
 
 class Fgos(models.Model):
@@ -102,12 +80,6 @@ class Profile(models.Model):
         ENGLISH = 'en', 'Английский'
         DEUTSCH = 'de', 'Немецкий'
         OTHER = 'other', 'Другой'
-
-    class StudyForm(models.TextChoices):
-        FULL_TIME = 'full_time', 'Очная'
-        PART_TIME = 'part_time', 'Заочная'
-        PART_TIME_EXTENDED = 'part_time_extended', 'Очно-заочная'
-        EVENING = 'evening', 'Вечерняя'
     
     specialty = models.ForeignKey(
         Specialty,
@@ -126,15 +98,11 @@ class Profile(models.Model):
         'года обучения',
         validators=[MinValueValidator(1), MaxValueValidator(10)],
     )
-    languages = ArrayField(
-        models.CharField(max_length=10, choices=Language.choices),
-        verbose_name='Языки владения',
-        default=list
-    )
-    study_forms = models.JSONField(
-        'Формы обучения',
-        default=list,
-        help_text='Список форм обучения для этого профиля'
+    language = models.CharField(
+        'Язык преподавания',
+        max_length=20,
+        choices=Language.choices,
+        default=Language.RUSSIAN
     )
 
     class Meta:
@@ -146,6 +114,12 @@ class Profile(models.Model):
 
 
 class Potok(models.Model):
+    class StudyForm(models.TextChoices):
+        FULL_TIME = 'full_time', 'Очная'
+        PART_TIME = 'part_time', 'Заочная'
+        PART_TIME_EXTENDED = 'part_time_extended', 'Очно-заочная'
+        EVENING = 'evening', 'Вечерняя'
+        
     profile = models.ForeignKey(
         Profile,
         on_delete=models.CASCADE,
@@ -160,6 +134,12 @@ class Potok(models.Model):
     paid_places = models.PositiveIntegerField(
         'количество платных мест',
         default=0,
+    )
+    study_form = models.CharField(
+        'Форма обучения',
+        max_length=30,
+        choices=StudyForm.choices,
+        default=StudyForm.FULL_TIME
     )
 
     class Meta:
