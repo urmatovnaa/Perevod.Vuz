@@ -1,22 +1,15 @@
 from rest_framework import viewsets
 
-from .models import Faculty, Fgos, Potok, Profile, Specialty
+from .models import Faculty, Fgos, Potok, Profile, Specialty, EducationLevel, SpecialtyEducationLevel
 from .serializers import (
     FacultySerializer,
     FgosSerializer,
     PotokSerializer,
     ProfileSerializer,
     SpecialtySerializer,
-    StudyFormSerializer,
     EducationLevelSerializer,
     SpecialtyEducationLevelSerializer,
-    ProfileStudyFormSerializer,
 )
-
-
-class StudyFormViewSet(viewsets.ModelViewSet):
-    queryset = StudyForm.objects.all()
-    serializer_class = StudyFormSerializer
 
 
 class EducationLevelViewSet(viewsets.ModelViewSet):
@@ -46,14 +39,8 @@ class FgosViewSet(viewsets.ModelViewSet):
 
 
 class ProfileViewSet(viewsets.ModelViewSet):
-    queryset = Profile.objects.all().select_related('specialty', 'fgos').prefetch_related(
-        'profile_study_forms__study_form')
+    queryset = Profile.objects.all().select_related('specialty', 'fgos')
     serializer_class = ProfileSerializer
-
-
-class ProfileStudyFormViewSet(viewsets.ModelViewSet):
-    queryset = ProfileStudyForm.objects.all()
-    serializer_class = ProfileStudyFormSerializer
 
 
 class PotokViewSet(viewsets.ModelViewSet):

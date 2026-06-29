@@ -28,7 +28,9 @@ urlpatterns = [
     
     # Все модули первой версии API живут под одним префиксом v1
     path("api/v1/", include("apps.users.urls")),      
-    path("api/v1/", include("apps.students.urls")),   
+    path("api/v1/", include("apps.students.urls")),
+    path("api/v1/", include("apps.university.urls")),
+    path("api/v1/", include("apps.voting.urls")),    
 
     # Обратная совместимость: старые клиенты бьют в /api/users/...
     path("api/", include("apps.users.urls")),
