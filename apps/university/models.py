@@ -100,7 +100,7 @@ class Profile(models.Model):
     class Language(models.TextChoices):
         RUSSIAN = 'ru', 'Русский'
         ENGLISH = 'en', 'Английский'
-        DEUTCH = 'de', 'Немецкий'
+        DEUTSCH = 'de', 'Немецкий'
         OTHER = 'other', 'Другой'
 
     class StudyForm(models.TextChoices):
