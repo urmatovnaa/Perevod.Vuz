@@ -92,9 +92,38 @@ class VotingSessionSerializer(serializers.ModelSerializer):
         return ApplicationListSerializer(applications, many=True).data
     
     def get_vacancies_details(self, obj):
-        """Возвращает детальную информацию о вакантных местах сессии."""
+        """Возвращает детальную информацию о вакантных местах с учетом занятых"""
         vacancies = obj.vacancies.all().select_related('potok__profile')
-        return SessionVacancySerializer(vacancies, many=True).data
+        data = []
+        for vacancy in vacancies:
+            # Считаем уже зачисленных
+            enrolled_budget = Application.objects.filter(
+                potok=vacancy.potok,
+                voting_session=obj,
+                verdict=Application.Verdict.ENROLL,
+                financial_form=Application.FinancialForm.BUDGET
+            ).count()
+            
+            enrolled_paid = Application.objects.filter(
+                potok=vacancy.potok,
+                voting_session=obj,
+                verdict=Application.Verdict.ENROLL,
+                financial_form=Application.FinancialForm.PAID
+            ).count()
+            
+            data.append({
+                'id': vacancy.id,
+                'potok': vacancy.potok_id,
+                'potok_name': vacancy.potok.name,
+                'profile_name': vacancy.potok.profile.name,
+                'budget_places': vacancy.budget_places,
+                'paid_places': vacancy.paid_places,
+                'enrolled_budget': enrolled_budget,
+                'enrolled_paid': enrolled_paid,
+                'available_budget': vacancy.budget_places - enrolled_budget,
+                'available_paid': vacancy.paid_places - enrolled_paid,
+            })
+        return data
     
     def get_voters_count(self, obj):
         return obj.voters.count()
