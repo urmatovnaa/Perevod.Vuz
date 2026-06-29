@@ -162,6 +162,12 @@ class Benefit(models.Model):
 
 
 class Transfer(models.Model):
+    class StudyForm(models.TextChoices):
+        FULL_TIME = 'full_time', 'Очная'
+        PART_TIME = 'part_time', 'Заочная'
+        PART_TIME_EXTENDED = 'part_time_extended', 'Очно-заочная'
+        EVENING = 'evening', 'Вечерняя'
+
     application = models.OneToOneField(
         Application,
         on_delete=models.CASCADE,
@@ -181,11 +187,10 @@ class Transfer(models.Model):
         verbose_name='специальность',
     )
     profile = models.CharField('профиль', max_length=255)
-    study_form = models.ForeignKey(
-        'university.StudyForm',
-        on_delete=models.PROTECT,
-        related_name='transfers',
-        verbose_name='форма обучения',
+    study_forms = models.JSONField(
+        'Формы обучения',
+        default=list,
+        help_text='Список форм обучения для этого профиля'
     )
 
     class Meta:
@@ -193,4 +198,4 @@ class Transfer(models.Model):
         verbose_name_plural = 'Информация о переводах'
 
     def __str__(self) -> str:
-        return f'{self.application.student} → {self.university}'
+        return f'{self.application.reg_number} → {self.university}'

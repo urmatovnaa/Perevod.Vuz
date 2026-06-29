@@ -1,16 +1,16 @@
 from rest_framework.routers import DefaultRouter
 
 from .views import (
-    SessionStatusViewSet,
     VotingSessionViewSet,
     VotingMemberViewSet,
     VoteViewSet,
+    SessionVacancyViewSet,
 )
 
 router = DefaultRouter()
-router.register('session-statuses', SessionStatusViewSet, basename='session-status')
 router.register('voting-sessions', VotingSessionViewSet, basename='voting-session')
 router.register('voting-members', VotingMemberViewSet, basename='voting-member')
 router.register('votes', VoteViewSet, basename='vote')
+router.register('session-vacancies', SessionVacancyViewSet, basename='session-vacancy')
 
 urlpatterns = router.urls

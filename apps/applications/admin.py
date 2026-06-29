@@ -1,11 +1,14 @@
 from django.contrib import admin, messages
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import TabularInline
+
+from apps.users.admin_permissions import CommissionMemberModelAdmin
 
 from .models import Application, Benefit, BenefitType, Grades, Transfer
 
 
 class GradesInline(TabularInline):
     model = Grades
+    fk_name = 'application'
     fields = ('count_5', 'count_4', 'count_3', 'count_pass')
     extra = 0
     max_num = 1
@@ -14,6 +17,7 @@ class GradesInline(TabularInline):
 
 class TransferInline(TabularInline):
     model = Transfer
+    fk_name = 'application'
     fields = ('university', 'specialty', 'profile', 'study_form')
     extra = 0
     max_num = 1
@@ -22,12 +26,13 @@ class TransferInline(TabularInline):
 
 class BenefitInline(TabularInline):
     model = Benefit
+    fk_name = 'application'
     fields = ('type', 'text')
     extra = 1
 
 
 @admin.register(Application)
-class ApplicationAdmin(ModelAdmin):
+class ApplicationAdmin(CommissionMemberModelAdmin):
     list_display = (
         'reg_number',
         'student',
@@ -95,6 +100,6 @@ class ApplicationAdmin(ModelAdmin):
 
 
 @admin.register(BenefitType)
-class BenefitTypeAdmin(ModelAdmin):
+class BenefitTypeAdmin(CommissionMemberModelAdmin):
     list_display = ('name',)
     search_fields = ('name',)

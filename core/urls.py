@@ -19,6 +19,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from apps.users.admin_account import my_account_view
 from apps.users.views import CustomTokenObtainPairView
 
 
@@ -33,6 +34,7 @@ api_v1_urlpatterns = [
 
 
 urlpatterns = [
+    path('admin/account/', admin.site.admin_view(my_account_view), name='admin_account'),
     path("admin/", admin.site.urls),
     
     path('api/v1/', include(api_v1_urlpatterns)),

@@ -1,20 +1,35 @@
 from rest_framework import serializers
 from django.db import transaction
+from django.db.models import Count, Q
+from collections import defaultdict
+
 
 from .models import (
-    SessionStatus,
     VotingSession,
     VotingMember,
     Vote,
+    SessionVacancy,
 )
 from apps.users.models import User
 from apps.applications.models import Application
+from apps.university.models import Potok
 
 
-class SessionStatusSerializer(serializers.ModelSerializer):
+class SessionVacancySerializer(serializers.ModelSerializer):
+    potok_name = serializers.CharField(source='potok.name', read_only=True)
+    profile_name = serializers.CharField(source='potok.profile.name', read_only=True)
+    
     class Meta:
-        model = SessionStatus
-        fields = '__all__'
+        model = SessionVacancy
+        fields = ['id', 'potok', 'potok_name', 'profile_name', 'budget_places', 'paid_places']
+
+
+class SessionVacancyCreateSerializer(serializers.Serializer):
+    """Сериализатор для создания вакантных мест через таблицу."""
+    potok_id = serializers.IntegerField()
+    potok_name = serializers.CharField(read_only=True)
+    budget_places = serializers.IntegerField(min_value=0, default=0)
+    paid_places = serializers.IntegerField(min_value=0, default=0)
 
 
 class VotingMemberSerializer(serializers.ModelSerializer):
@@ -29,7 +44,7 @@ class VotingMemberSerializer(serializers.ModelSerializer):
 
 
 class VotingSessionSerializer(serializers.ModelSerializer):
-    status_name = serializers.CharField(source='status.name', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
     
     # Write-only поля для создания/обновления
     voter_ids = serializers.PrimaryKeyRelatedField(
@@ -39,16 +54,17 @@ class VotingSessionSerializer(serializers.ModelSerializer):
         write_only=True,
         source='voters',
     )
-    application_ids = serializers.PrimaryKeyRelatedField(
-        queryset=Application.objects.filter(voting_session__isnull=True),
-        many=True,
+    vacancies_table = serializers.ListField(
+        child=SessionVacancyCreateSerializer(),
         required=False,
         write_only=True,
+        help_text="Таблица вакантных мест: [{'potok_id': 1, 'budget_places': 5, 'paid_places': 3}, ...]"
     )
-    
+
     # Read-only поля для детального отображения
     voters_details = serializers.SerializerMethodField()
     applications_details = serializers.SerializerMethodField()
+    vacancies_details = serializers.SerializerMethodField()
     voters_count = serializers.SerializerMethodField()
     applications_count = serializers.SerializerMethodField()
     total_votes_count = serializers.SerializerMethodField()
@@ -57,14 +73,12 @@ class VotingSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = VotingSession
         fields = [
-            'id', 'date', 'status', 'status_name',
-            'created_at', 'updated_at',
-            'voter_ids', 'application_ids',
-            'voters_details', 'applications_details',
+            'id', 'date', 'status', 'status_display',
+            'voter_ids', 'application_ids', 'vacancies',
+            'voters_details', 'applications_details', 'vacancies_details',
             'voters_count', 'applications_count',
             'total_votes_count', 'is_voting_completed',
         ]
-        read_only_fields = ['created_at', 'updated_at']
     
     def get_voters_details(self, obj):
         """Возвращает детальную информацию о голосующих в сессии."""
@@ -77,6 +91,11 @@ class VotingSessionSerializer(serializers.ModelSerializer):
         from apps.applications.serializers import ApplicationListSerializer
         return ApplicationListSerializer(applications, many=True).data
     
+    def get_vacancies_details(self, obj):
+        """Возвращает детальную информацию о вакантных местах сессии."""
+        vacancies = obj.vacancies.all().select_related('potok__profile')
+        return SessionVacancySerializer(vacancies, many=True).data
+    
     def get_voters_count(self, obj):
         return obj.voters.count()
     
@@ -88,39 +107,96 @@ class VotingSessionSerializer(serializers.ModelSerializer):
     
     def get_is_voting_completed(self, obj):
         """Проверяет, завершено ли голосование по всем заявлениям."""
-        if obj.voters.count() == 0 or obj.session_applications.count() == 0:
-            return False
-        total_votes_needed = obj.session_applications.count() * obj.voters.count()
-        return obj.votes.count() >= total_votes_needed
+        return obj.is_voting_completed()
     
+    def _get_available_applications(self):
+        """Получает все заявления без сессии."""
+        return Application.objects.filter(voting_session__isnull=True).select_related('potok')
+    
+    def _get_potoks_from_applications(self, applications):
+        """Получает уникальные потоки из списка заявлений."""
+        potok_ids = applications.values_list('potok_id', flat=True).distinct()
+        return Potok.objects.filter(id__in=potok_ids)
+
+    def _prepare_vacancies_data(self, potoks, vacancies_table=None):
+        """
+        Подготавливает данные для создания вакантных мест.
+        Если vacancies_table не передан, создает записи с нулевыми местами.
+        """
+        if vacancies_table is None:
+            # Создаем пустую таблицу для всех потоков
+            return [
+                {
+                    'potok': potok,
+                    'budget_places': 0,
+                    'paid_places': 0
+                }
+                for potok in potoks
+            ]
+        
+        # Преобразуем таблицу в словарь для быстрого доступа
+        vacancies_dict = {}
+        for item in vacancies_table:
+            potok_id = item.get('potok_id')
+            if potok_id:
+                vacancies_dict[potok_id] = {
+                    'budget_places': item.get('budget_places', 0),
+                    'paid_places': item.get('paid_places', 0)
+                }
+        
+        # Формируем данные для всех потоков
+        result = []
+        for potok in potoks:
+            vacancy_data = vacancies_dict.get(potok.id, {})
+            result.append({
+                'potok': potok,
+                'budget_places': vacancy_data.get('budget_places', 0),
+                'paid_places': vacancy_data.get('paid_places', 0)
+            })
+        
+        return result
+
     def create(self, validated_data):
         """Создание сессии с добавлением заявлений и голосующих."""
         voters = validated_data.pop('voters', [])
-        application_ids = validated_data.pop('application_ids', [])
-        
+        #application_ids = validated_data.pop('application_ids', [])
+        vacancies_table = validated_data.pop('vacancies_table', None)
+
         with transaction.atomic():
             session = VotingSession.objects.create(**validated_data)
+            applications = self._get_available_applications()
             
+            for app in applications:
+                app.voting_session = session
+                app.save(update_fields=['voting_session'])
+            
+            # Получаем уникальные потоки из заявлений
+            potoks = self._get_potoks_from_applications(applications)
+            
+            # Подготавливаем и создаем вакантные места
+            vacancies_data = self._prepare_vacancies_data(potoks, vacancies_table)
+            for vacancy_data in vacancies_data:
+                SessionVacancy.objects.create(
+                    voting_session=session,
+                    potok=vacancy_data['potok'],
+                    budget_places=vacancy_data['budget_places'],
+                    paid_places=vacancy_data['paid_places']
+                )
+
             # Добавляем голосующих через VotingMember
             for user in voters:
                 VotingMember.objects.create(
                     voting_session=session,
                     user=user
                 )
-            
-            # Добавляем заявления - проставляем им voting_session
-            applications = Application.objects.filter(id__in=[app.id for app in application_ids])
-            for app in applications:
-                app.voting_session = session
-                app.save(update_fields=['voting_session'])
-        
+
         return session
     
     def update(self, instance, validated_data):
         """Обновление сессии."""
         voters = validated_data.pop('voters', None)
-        application_ids = validated_data.pop('application_ids', None)
-        
+        vacancies_table = validated_data.pop('vacancies_table', None)
+
         with transaction.atomic():
             # Обновляем основные поля
             for attr, value in validated_data.items():
@@ -136,16 +212,36 @@ class VotingSessionSerializer(serializers.ModelSerializer):
                         user=user
                     )
             
-            # Обновляем заявления
-            if application_ids is not None:
-                # Сначала сбрасываем voting_session у текущих заявлений сессии
-                Application.objects.filter(voting_session=instance).update(voting_session=None)
-                # Затем добавляем новые
-                applications = Application.objects.filter(id__in=[app.id for app in application_ids])
-                for app in applications:
-                    app.voting_session = instance
-                    app.save(update_fields=['voting_session'])
-        
+            # Обновляем вакантные места
+            if vacancies_table is not None:
+                # Получаем текущие потоки сессии
+                current_potoks = Potok.objects.filter(
+                    id__in=instance.vacancies.values_list('potok_id', flat=True)
+                )
+                
+                # Создаем словарь для обновления
+                vacancies_dict = {}
+                for item in vacancies_table:
+                    potok_id = item.get('potok_id')
+                    if potok_id:
+                        vacancies_dict[potok_id] = {
+                            'budget_places': item.get('budget_places', 0),
+                            'paid_places': item.get('paid_places', 0)
+                        }
+                
+                # Обновляем существующие или создаем новые
+                for potok in current_potoks:
+                    vacancy_data = vacancies_dict.get(potok.id)
+                    if vacancy_data:
+                        SessionVacancy.objects.update_or_create(
+                            voting_session=instance,
+                            potok=potok,
+                            defaults={
+                                'budget_places': vacancy_data['budget_places'],
+                                'paid_places': vacancy_data['paid_places']
+                            }
+                        )
+
         return instance
 
 
@@ -162,9 +258,8 @@ class VoteSerializer(serializers.ModelSerializer):
             'user_username', 'user_email',
             'application_reg_number',
             'decision', 'decision_display',
-            'created_at',
         ]
-        read_only_fields = ['id', 'created_at', 'user']
+        read_only_fields = ['id', 'user']
     
     def get_decision_display(self, obj):
         return 'За' if obj.decision else 'Против'
@@ -209,9 +304,5 @@ class VoteCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Vote
-        fields = ['id', 'session', 'application', 'decision', 'created_at']
+        fields = ['id', 'session', 'application', 'decision']
         read_only_fields = ['id', 'created_at']
-    
-    def validate(self, data):
-        # Проверки будут выполнены в базовом сериализаторе
-        return data
