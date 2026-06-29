@@ -1,10 +1,9 @@
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.contrib.postgres.fields import ArrayField
 
 
 class University(models.Model):
-    name = models.CharField('название', max_length=255)
+    name = models.CharField('название', max_length=255, unique=True)
 
     class Meta:
         verbose_name = 'университет'
@@ -15,7 +14,7 @@ class University(models.Model):
     
 
 class Faculty(models.Model):
-    name = models.CharField('название', max_length=255)
+    name = models.CharField('название', max_length=255, unique=True)
     dean_last_name = models.CharField('фамилия декана', max_length=255)
     dean_first_name = models.CharField('имя декана', max_length=255)
     dean_patronymic = models.CharField('отчество декана', max_length=255, blank=True)
@@ -27,9 +26,14 @@ class Faculty(models.Model):
     def __str__(self) -> str:
         return self.name
 
+    @property
+    def dean_full_name(self) -> str:
+        """Возвращает полное ФИО декана для печатных форм Word."""
+        return f"{self.dean_last_name} {self.dean_first_name} {self.dean_patronymic}".strip()
+
 
 class EducationLevel(models.Model):
-    name = models.CharField('название', max_length=255)
+    name = models.CharField('название', max_length=255, unique=True)
 
     class Meta:
         verbose_name = 'уровень обучения'
@@ -42,29 +46,32 @@ class EducationLevel(models.Model):
 class Specialty(models.Model):
     faculty = models.ForeignKey(
         Faculty,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='specialties',
         verbose_name='факультет',
     )
-    specialty_code = models.CharField('код специальности', max_length=100)
+    specialty_code = models.CharField('код специальности', max_length=100, unique=True)
     name = models.CharField('название специальности', max_length=255)
+    
+    # Заменили на PROTECT
     education_level = models.ForeignKey(
         EducationLevel,
-        on_delete=models.CASCADE,
-        related_name='specialty_education_levels',
+        on_delete=models.PROTECT,
+        related_name='specialties',
         verbose_name='уровень обучения',
     )
 
     class Meta:
         verbose_name = 'специальность'
         verbose_name_plural = 'специальности'
+        ordering = ['specialty_code']
 
     def __str__(self) -> str:
-        return self.name
+        return f"{self.specialty_code} {self.name}"
 
 
 class Fgos(models.Model):
-    name = models.CharField('название', max_length=255)
+    name = models.CharField('название', max_length=255, unique=True)
 
     class Meta:
         verbose_name = 'ФГОС'
@@ -110,7 +117,7 @@ class Profile(models.Model):
         verbose_name_plural = 'профили'
 
     def __str__(self) -> str:
-        return self.name
+        return f"{self.specialty.name} ({self.specialty.education_level.name}) — {self.name}"
 
 
 class Potok(models.Model):
@@ -126,7 +133,7 @@ class Potok(models.Model):
         related_name='potoki',
         verbose_name='профиль',
     )
-    name = models.CharField('название', max_length=255)
+    name = models.CharField('название потока (курса/группы)', max_length=255)
     budget_places = models.PositiveIntegerField(
         'количество бюджетных мест',
         default=0,
@@ -145,6 +152,12 @@ class Potok(models.Model):
     class Meta:
         verbose_name = 'поток'
         verbose_name_plural = 'потоки'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['profile', 'name', 'study_form'],
+                name='unique_profile_potok_form'
+            )
+        ]
 
     def __str__(self) -> str:
-        return self.name
+        return f"{self.name} [{self.get_study_form_display()}] — {self.profile.name}"
