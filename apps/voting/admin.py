@@ -4,6 +4,7 @@ from django import forms
 from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.urls import path
 from django.http import HttpResponseRedirect
 from django.contrib import messages
 from django.utils.html import format_html
@@ -50,6 +51,34 @@ class SessionVacancyInline(TabularInline):
     can_delete = True
     max_num = 30
     
+    def available_budget(self, obj):
+        """Показывает свободные бюджетные места"""
+        if not obj.potok:
+            return "-"
+        enrolled = Application.objects.filter(
+            potok=obj.potok,
+            voting_session=obj.voting_session,
+            verdict=Application.Verdict.ENROLL,
+            financial_form=Application.FinancialForm.BUDGET
+        ).count()
+        available = obj.budget_places - enrolled
+        return f"{available} / {obj.budget_places}"
+    available_budget.short_description = "Свободно бюджетных"
+    
+    def available_paid(self, obj):
+        """Показывает свободные платные места"""
+        if not obj.potok:
+            return "-"
+        enrolled = Application.objects.filter(
+            potok=obj.potok,
+            voting_session=obj.voting_session,
+            verdict=Application.Verdict.ENROLL,
+            financial_form=Application.FinancialForm.PAID
+        ).count()
+        available = obj.paid_places - enrolled
+        return f"{available} / {obj.paid_places}"
+    available_paid.short_description = "Свободно платных"
+
     def get_formset(self, request, obj=None, **kwargs):
         """
         Переопределяем для динамического добавления initial данных.
@@ -143,22 +172,22 @@ class VotingSessionAdmin(CommissionMemberModelAdmin):
 
     def save_model(self, request, obj, form, change):
         """
-        При создании новой сессии автоматически добавляем все заявления без сессии.
+        При сохранении сессии:
+        1. Если создается НОВАЯ сессия - добавляем все заявления без сессии
+        2. Если статус меняется на COMPLETED - проверяем голоса и вычисляем вердикты
         """
+        #  СОЗДАНИЕ НОВОЙ СЕССИИ 
         if not change:
-            # Сохраняем сессию сначала
+            # Сначала сохраняем сессию
             super().save_model(request, obj, form, change)
             
             # Добавляем все заявления без сессии
             applications = Application.objects.filter(voting_session__isnull=True)
-            count = 0
-            for app in applications:
-                app.voting_session = obj
-                app.save(update_fields=['voting_session'])
-                count += 1
+            count = applications.count()
             
-            # Добавляем сообщение об успехе
             if count > 0:
+                # Массово обновляем заявления
+                applications.update(voting_session=obj)
                 self.message_user(
                     request,
                     f'В сессию автоматически добавлено {count} заявлений.',
@@ -170,8 +199,64 @@ class VotingSessionAdmin(CommissionMemberModelAdmin):
                     'Нет заявлений без сессии для добавления.',
                     messages.WARNING
                 )
-        else:
-            super().save_model(request, obj, form, change)
+            return
+
+        # ИЗМЕНЕНИЕ СТАТУСА НА "ЗАВЕРШЕНА"
+        # Получаем старую сессию из БД
+        old_obj = VotingSession.objects.get(pk=obj.pk)
+        
+        # Проверяем, меняется ли статус на COMPLETED
+        if (old_obj.status != VotingSession.Status.COMPLETED and 
+            obj.status == VotingSession.Status.COMPLETED):
+            
+            # Проверяем, можно ли завершить сессию
+            can_complete, errors = obj.can_be_completed()
+            
+            if not can_complete:
+                # Если нельзя - показываем ошибки и отменяем изменение статуса
+                for error in errors:
+                    self.message_user(request, error, messages.ERROR)
+                # Возвращаем старый статус
+                obj.status = old_obj.status
+                # Сохраняем сессию с прежним статусом
+                super().save_model(request, obj, form, change)
+                return
+            
+            # Если можно - вычисляем вердикты
+            with transaction.atomic():
+                # Сохраняем сессию с новым статусом
+                super().save_model(request, obj, form, change)
+                
+                # Вычисляем и проставляем вердикты
+                results = obj.calculate_and_set_verdicts()
+                
+                # Показываем результаты
+                if results:
+                    self.message_user(
+                        request,
+                        f'Сессия успешно завершена. Обработано {len(results)} заявлений.',
+                        messages.SUCCESS
+                    )
+                    
+                    # Детальные результаты
+                    for data in results.values():
+                        self.message_user(
+                            request,
+                            f'📄 Заявление {data["reg_number"]}: {data["verdict"]} '
+                            f'(За: {data["votes_for"]}, Против: {data["votes_against"]})',
+                            messages.SUCCESS
+                        )
+                else:
+                    self.message_user(
+                        request,
+                        'Сессия завершена, но нет заявлений для обработки.',
+                        messages.WARNING
+                    )
+                return
+        
+        # Для всех остальных случаев - обычное сохранение
+        super().save_model(request, obj, form, change)
+
     
     def save_related(self, request, form, formsets, change):
         """
@@ -212,6 +297,8 @@ class VotingSessionAdmin(CommissionMemberModelAdmin):
             voting_session__isnull=True
         ).count()
         return super().change_view(request, object_id, form_url, extra_context)
+    
+
 
 
 @admin.register(VotingMember)
