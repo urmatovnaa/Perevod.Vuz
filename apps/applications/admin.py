@@ -1,8 +1,7 @@
 from django.contrib import admin, messages
-from unfold.admin import TabularInline
+from unfold.admin import ModelAdmin, TabularInline
 
 from apps.users.admin_permissions import CommissionMemberModelAdmin
-
 from .models import Application, Benefit, BenefitType, Grades, Transfer
 
 
@@ -39,6 +38,7 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
         'type_application',
         'financial_form',
         'academic_difference',
+        'get_avg_grade',
         'priority',
         'status',
         'verdict',
@@ -48,6 +48,8 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
     list_filter = ('type_application', 'financial_form', 'status', 'potok')
     search_fields = ('reg_number', 'student__last_name', 'student__first_name')
     
+    list_select_related = ('student', 'potok', 'grades')
+    
     inlines = [TransferInline, GradesInline, BenefitInline]
 
     fieldsets = (
@@ -55,7 +57,7 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
             'fields': ('reg_number', 'student', 'type_application', 'financial_form')
         }),
         ('Параметры перевода', {
-            'fields': ('academic_difference', 'priority', 'potok')
+            'fields': ('academic_difference', 'priority', 'potok', 'status')
         }),
         ('Документы и примечания ПК', {
             'fields': ('minor_documents', 'comm_student')
@@ -76,7 +78,7 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
                     'fields': ('reg_number', 'student', 'type_application', 'financial_form')
                 }),
                 ('Параметры перевода', {
-                    'fields': ('academic_difference', 'priority', 'potok')
+                    'fields': ('academic_difference', 'priority', 'potok') # Статус скрыт, т.к. проставится автоматом
                 }),
                 ('Документы и примечания ПК', {
                     'fields': ('minor_documents', 'comm_student')
@@ -98,8 +100,15 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
         
         super().save_model(request, obj, form, change)
 
+    @admin.display(description='Средний балл')
+    def get_avg_grade(self, obj):
+        """Безопасный вывод среднего балла из связанной модели Grades."""
+        if hasattr(obj, 'grades'):
+            return obj.grades.average_grade
+        return "-"
+
 
 @admin.register(BenefitType)
 class BenefitTypeAdmin(CommissionMemberModelAdmin):
     list_display = ('name',)
-    search_fields = ('name',)
+    search_fields = ('name',)es9v
