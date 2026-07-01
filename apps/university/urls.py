@@ -7,13 +7,13 @@ from .views import (
     ProfileViewSet,
     SpecialtyViewSet,
     EducationLevelViewSet,
-    SpecialtyEducationLevelViewSet,
+    UniversityViewSet,
 )
 
 router = DefaultRouter()
+router.register('universities', UniversityViewSet)
 router.register('faculties', FacultyViewSet)
 router.register('specialties', SpecialtyViewSet)
-router.register('specialty-education-levels', SpecialtyEducationLevelViewSet)
 router.register('fgos', FgosViewSet)
 router.register('profiles', ProfileViewSet)
 router.register('potoki', PotokViewSet)

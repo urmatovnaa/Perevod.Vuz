@@ -1,6 +1,6 @@
 from rest_framework import viewsets
 
-from .models import Faculty, Fgos, Potok, Profile, Specialty, EducationLevel, SpecialtyEducationLevel
+from .models import Faculty, Fgos, Potok, Profile, Specialty, EducationLevel, University
 from .serializers import (
     FacultySerializer,
     FgosSerializer,
@@ -8,8 +8,13 @@ from .serializers import (
     ProfileSerializer,
     SpecialtySerializer,
     EducationLevelSerializer,
-    SpecialtyEducationLevelSerializer,
+    UniversitySerializer,
 )
+
+
+class UniversityViewSet(viewsets.ModelViewSet):
+    queryset = University.objects.all()
+    serializer_class = UniversitySerializer
 
 
 class EducationLevelViewSet(viewsets.ModelViewSet):
@@ -26,11 +31,6 @@ class SpecialtyViewSet(viewsets.ModelViewSet):
     queryset = Specialty.objects.all().select_related('faculty').prefetch_related(
         'specialty_education_levels__education_level')
     serializer_class = SpecialtySerializer
-
-
-class SpecialtyEducationLevelViewSet(viewsets.ModelViewSet):
-    queryset = SpecialtyEducationLevel.objects.all()
-    serializer_class = SpecialtyEducationLevelSerializer
 
 
 class FgosViewSet(viewsets.ModelViewSet):

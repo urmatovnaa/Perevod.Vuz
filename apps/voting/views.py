@@ -247,57 +247,11 @@ class VoteViewSet(viewsets.ModelViewSet):
     
     def perform_create(self, serializer):
         """
-        Сохранение голоса с автоматическим подсчетом результатов.
+        Сохранение голоса без автоматического подсчета результатов.
+        Подсчет происходит только при завершении сессии.
         """
         user = self.request.user
-        
-        with transaction.atomic():
-            # Сохраняем голос
-            vote = serializer.save(user=user)
-            
-            # Обрабатываем результаты
-            self._process_voting_results(vote)
-    
-    def _process_voting_results(self, vote):
-        """
-        Обработка результатов голосования.
-        
-        После каждого голоса проверяет, проголосовали ли все по заявлению.
-        Если да - подсчитывает результаты и обновляет статус заявления.
-        """
-        session = vote.session
-        application = vote.application
-        
-        # Получаем общее количество голосующих в сессии
-        total_voters = session.voters.count()
-        
-        if total_voters == 0:
-            return
-        
-        # Считаем сколько голосов уже собрано по этому заявлению
-        collected_votes = Vote.objects.filter(
-            session=session,
-            application=application
-        ).count()
-        
-        # Если проголосовали все назначенные голосующие
-        if collected_votes == total_voters:
-            # Считаем голоса ЗА и ПРОТИВ
-            votes_for = Vote.objects.filter(
-                session=session,
-                application=application,
-                decision=True
-            ).count()
-            votes_against = collected_votes - votes_for
-            
-            # Обновляем Application
-            # Мажоритарный подсчет
-            if votes_for > votes_against:
-                application.verdict = Application.Verdict.ENROLL
-            else:
-                application.verdict = Application.Verdict.REJECT
-            
-            application.save(update_fields=['verdict'])
+        serializer.save(user=user)
 
 class SessionVacancyViewSet(viewsets.ModelViewSet):
     """CRUD для вакантных мест сессии."""
