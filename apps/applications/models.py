@@ -103,7 +103,7 @@ class Application(models.Model):
         ]
 
     def __str__(self) -> str:
-        return self.reg_number
+        return f"№ {self.reg_number} ({self.student} — {self.get_type_application_display()})"
 
 
 class Grades(models.Model):
@@ -124,6 +124,14 @@ class Grades(models.Model):
 
     def __str__(self) -> str:
         return f'Оценки: {self.application.reg_number}'
+    
+    @property
+    def average_grade(self) -> float:
+        total_graded_exams = self.count_5 + self.count_4 + self.count_3
+        if total_graded_exams == 0:
+            return 0.0
+        total_points = (self.count_5 * 5) + (self.count_4 * 4) + (self.count_3 * 3)
+        return round(total_points / total_graded_exams, 2)
 
 
 class BenefitType(models.Model):
@@ -187,16 +195,16 @@ class Transfer(models.Model):
         verbose_name='специальность',
     )
     profile = models.CharField('профиль', max_length=255)
-    study_forms = models.JSONField(
-        'Формы обучения',
-        max_length=20,
+    study_form = models.CharField(
+        'Форма обучения',
+        max_length=16,
         choices=StudyForm.choices,
         default=StudyForm.FULL_TIME
     )
 
     class Meta:
-        verbose_name = 'Информация о переводе'
-        verbose_name_plural = 'Информация о переводах'
+        verbose_name = 'Информация о прежнем месте обучения'
+        verbose_name_plural = 'Информация о прежних местах обучения'
 
     def __str__(self) -> str:
         return f'{self.application.reg_number} → {self.university}'
