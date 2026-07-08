@@ -1,12 +1,12 @@
 from rest_framework import serializers
 
 from .models import (
-    Faculty, 
-    Fgos, 
-    Potok, 
-    Profile, 
-    Specialty, 
     EducationLevel,
+    Faculty,
+    Fgos,
+    Potok,
+    Profile,
+    Specialty,
     University,
 )
 
@@ -18,6 +18,8 @@ class UniversitySerializer(serializers.ModelSerializer):
 
 
 class FacultySerializer(serializers.ModelSerializer):
+    dean_full_name = serializers.CharField(read_only=True)
+
     class Meta:
         model = Faculty
         fields = '__all__'
@@ -54,19 +56,11 @@ class ProfileSerializer(serializers.ModelSerializer):
         model = Profile
         fields = '__all__'
 
-    def get_languages_display(self, obj: Profile) -> str:
-        return obj.get_languages_display()
-    
-
 
 class PotokSerializer(serializers.ModelSerializer):
     profile_name = serializers.CharField(source='profile.name', read_only=True)
     study_form_display = serializers.CharField(source='get_study_form_display', read_only=True)
 
-
     class Meta:
         model = Potok
         fields = '__all__'
-
-    def get_study_forms_display(self, obj: Profile) -> str:
-        return obj.get_study_forms_display()

@@ -1,8 +1,8 @@
 from django.contrib import admin, messages
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import TabularInline
 
 from apps.users.admin_permissions import CommissionMemberModelAdmin
-from .models import Application, Benefit, BenefitType, Grades, Transfer
+from .models import Application, ApplicationNote, Benefit, BenefitType, Grades, Transfer
 
 
 class GradesInline(TabularInline):
@@ -17,7 +17,7 @@ class GradesInline(TabularInline):
 class TransferInline(TabularInline):
     model = Transfer
     fk_name = 'application'
-    fields = ('university', 'specialty', 'profile', 'study_forms')
+    fields = ('university', 'specialty', 'profile', 'study_form')
     extra = 0
     max_num = 1
     can_delete = False
@@ -68,17 +68,13 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
     )
 
     def get_fieldsets(self, request, obj=None):
-        """
-        Динамически меняем форму: если заявка ТОЛЬКО создается (obj=None),
-        мы полностью скрываем блоки статуса и вердиктов.
-        """
         if obj is None:
             return (
                 ('Основная информация', {
                     'fields': ('reg_number', 'student', 'type_application', 'financial_form')
                 }),
                 ('Параметры перевода', {
-                    'fields': ('academic_difference', 'priority', 'potok') # Статус скрыт, т.к. проставится автоматом
+                    'fields': ('academic_difference', 'priority', 'potok')
                 }),
                 ('Документы и примечания ПК', {
                     'fields': ('minor_documents', 'comm_student')
@@ -92,9 +88,6 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
         return super().get_readonly_fields(request, obj)
 
     def save_model(self, request, obj, form, change):
-        """
-        Автоматика при сохранении: принудительный стартовый статус для новых заявок.
-        """
         if not change:
             obj.status = Application.Status.PK_FILLED
         
@@ -102,7 +95,6 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
 
     @admin.display(description='Средний балл')
     def get_avg_grade(self, obj):
-        """Безопасный вывод среднего балла из связанной модели Grades."""
         if hasattr(obj, 'grades'):
             return obj.grades.average_grade
         return "-"
@@ -111,4 +103,12 @@ class ApplicationAdmin(CommissionMemberModelAdmin):
 @admin.register(BenefitType)
 class BenefitTypeAdmin(CommissionMemberModelAdmin):
     list_display = ('name',)
-    search_fields = ('name',)es9v
+    search_fields = ('name',)
+
+
+@admin.register(ApplicationNote)
+class ApplicationNoteAdmin(CommissionMemberModelAdmin):
+    list_display = ('id', 'application', 'session', 'author', 'author_role', 'created_at')
+    list_filter = ('author_role', 'session__status')
+    search_fields = ('application__reg_number', 'author__username', 'text')
+    autocomplete_fields = ('application', 'session')

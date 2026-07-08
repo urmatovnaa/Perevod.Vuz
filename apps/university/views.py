@@ -28,8 +28,7 @@ class FacultyViewSet(viewsets.ModelViewSet):
 
 
 class SpecialtyViewSet(viewsets.ModelViewSet):
-    queryset = Specialty.objects.all().select_related('faculty').prefetch_related(
-        'specialty_education_levels__education_level')
+    queryset = Specialty.objects.all().select_related('faculty', 'education_level')
     serializer_class = SpecialtySerializer
 
 
@@ -39,10 +38,10 @@ class FgosViewSet(viewsets.ModelViewSet):
 
 
 class ProfileViewSet(viewsets.ModelViewSet):
-    queryset = Profile.objects.all().select_related('specialty', 'fgos')
+    queryset = Profile.objects.all().select_related('specialty', 'fgos', 'specialty__education_level')
     serializer_class = ProfileSerializer
 
 
 class PotokViewSet(viewsets.ModelViewSet):
-    queryset = Potok.objects.all().select_related('profile')
+    queryset = Potok.objects.all().select_related('profile', 'profile__specialty')
     serializer_class = PotokSerializer

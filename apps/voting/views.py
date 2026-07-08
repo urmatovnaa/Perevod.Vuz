@@ -1,4 +1,4 @@
-from rest_framework import viewsets, status
+from rest_framework import viewsets, status, serializers
 from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -20,20 +20,34 @@ from .serializers import (
 )
 from apps.users.permissions import IsRegistrationCompleted
 from apps.applications.models import Application
+from apps.applications.serializers import (
+    ApplicationListSerializer, 
+    ProposedResultSerializer, 
+    CommissionApplicationResultSerializer, 
+    VotingApplicationListSerializer
+)
+from apps.applications.filters import ApplicationFilter
+from apps.applications.services import (
+    calculate_proposed_verdicts,
+    build_proposed_result_data,
+    build_commission_result_data,
+    build_voting_application_data,
+    get_session_applications_queryset
+)
 
 
-class IsVoterOnly(BasePermission):
-    """Доступ только для голосующих."""
+class IsCommissionMemberOrAdminOnly(BasePermission):
+    """Право голоса имеют только члены комиссии, администраторы или суперпользователи."""
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
         if request.user.is_superuser:
             return True
-        return request.user.role == 'voter'
+        return request.user.role in ('commission_member', 'admin')
 
 
 class IsAdminOrCommissionMember(BasePermission):
-    """Доступ для админов и членов комиссии."""
+    """Для чтения списков, просмотра результатов и интерфейса голосования."""
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
@@ -43,7 +57,7 @@ class IsAdminOrCommissionMember(BasePermission):
 
 
 class IsAdminOnly(BasePermission):
-    """Доступ только для админов."""
+    """Для деструктивных действий, изменения настроек сессий, вакансий, участников."""
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
@@ -53,9 +67,8 @@ class IsAdminOnly(BasePermission):
 
 
 class VotingSessionViewSet(viewsets.ModelViewSet):
-    """CRUD для сессий голосования."""
+    """CRUD сессий голосования и управление составом сессии."""
     queryset = VotingSession.objects.all().prefetch_related(
-        'status',
         'voters',
         'voting_members__user',
         'session_applications__student',
@@ -64,197 +77,191 @@ class VotingSessionViewSet(viewsets.ModelViewSet):
     serializer_class = VotingSessionSerializer
 
     def get_permissions(self):
-        if self.action == 'retrieve':
-            permission_classes = [IsRegistrationCompleted, IsAuthenticated]
-        elif self.action in ['create', 'update', 'partial_update', 'destroy']:
+        if self.action in ['create', 'update', 'partial_update', 'destroy', 'complete', 'add_applications', 'remove_application']:
             permission_classes = [IsRegistrationCompleted, IsAdminOnly]
+        elif self.action in ['list', 'retrieve', 'proposed_results', 'commission_results', 'voting_applications', 'available_applications']:
+            permission_classes = [IsRegistrationCompleted, IsAdminOrCommissionMember]
         else:
             permission_classes = [IsRegistrationCompleted, IsAdminOrCommissionMember]
         return [permission() for permission in permission_classes]
-    
-    def retrieve(self, request, *args, **kwargs):
-        """
-        GET /api/v1/voting-sessions/{id}/
-        
-        - Для админов и членов комиссии: полная информация
-        - Для голосующих: 403 Forbidden
-        """
-        instance = self.get_object()
-        user = request.user
-        
-        if user.role not in ('admin', 'commission_member') and not user.is_superuser:
-            return Response(
-                {'detail': 'У вас нет доступа к результатам голосования'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        serializer = self.get_serializer(instance)
-        return Response(serializer.data)
-    
+
+    def get_serializer_class(self):
+        if self.action == 'complete':
+            return serializers.Serializer
+        return super().get_serializer_class()
+
+    def filter_queryset(self, queryset):
+        if self.action == 'complete':
+            return queryset
+        return super().filter_queryset(queryset)
+
     @action(detail=True, methods=['post'], url_path='add-applications')
     def add_applications(self, request, pk=None):
-        """
-        Добавление заявлений в сессию.
-        POST /api/v1/voting-sessions/{id}/add-applications/
-        Body: {"application_ids": [1, 2, 3]}
-        """
         session = self.get_object()
         application_ids = request.data.get('application_ids', [])
-        
+
         if not application_ids:
             return Response(
                 {'error': 'Не указаны ID заявлений'},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        
-        # Берем только заявления без сессии
+
         applications = Application.objects.filter(
             id__in=application_ids,
-            voting_session__isnull=True
+            voting_session__isnull=True,
         )
-        
+
         added = []
-        skipped = []
-        
         with transaction.atomic():
-            for app in applications:
-                app.voting_session = session
-                app.save(update_fields=['voting_session'])
-                added.append(app.id)
-            
-            # Проверяем, какие заявления пропущены (уже в другой сессии или не найдены)
-            found_ids = set(applications.values_list('id', flat=True))
-            skipped = set(application_ids) - found_ids
-        
+            added = list(applications.values_list('id', flat=True))
+            if added:
+                applications.update(voting_session=session)
+
+        found_ids = set(added)
+        skipped = set(application_ids) - found_ids
+
         return Response({
             'added': added,
             'skipped': list(skipped),
-            'message': f'Добавлено {len(added)} заявлений. Пропущено {len(skipped)} (уже в сессии или не найдены)'
+            'message': (
+                f'Добавлено {len(added)} заявлений. '
+                f'Пропущено {len(skipped)} (уже в сессии или не найдены)'
+            ),
         })
-    
+
     @action(detail=True, methods=['post'], url_path='remove-application')
     def remove_application(self, request, pk=None):
-        """
-        Удаление заявления из сессии.
-        POST /api/v1/voting-sessions/{id}/remove-application/
-        Body: {"application_id": 1}
-        """
         session = self.get_object()
         application_id = request.data.get('application_id')
-        
+
         if not application_id:
             return Response(
                 {'error': 'Не указан ID заявления'},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        
-        try:
-            app = Application.objects.get(id=application_id, voting_session=session)
-        except Application.DoesNotExist:
-            return Response(
-                {'error': 'Заявление не найдено в этой сессии'},
-                status=status.HTTP_404_NOT_FOUND
-            )
-        
-        # Проверяем, есть ли уже голоса по этому заявлению
+
+        app = get_object_or_404(Application, id=application_id, voting_session=session)
+
         if Vote.objects.filter(session=session, application=app).exists():
             return Response(
                 {'error': 'Нельзя удалить заявление, по которому уже есть голоса'},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        
+
         with transaction.atomic():
             app.voting_session = None
             app.save(update_fields=['voting_session'])
-        
+
         return Response({'message': 'Заявление удалено из сессии'})
-    
+
     @action(detail=True, methods=['get'], url_path='available-applications')
     def available_applications(self, request, pk=None):
-        """
-        Получить список заявлений, доступных для добавления в сессию.
-        GET /api/v1/voting-sessions/{id}/available-applications/
-        """
-        # Заявления без сессии
-        applications = Application.objects.filter(voting_session__isnull=True)
-        
-        from apps.applications.serializers import ApplicationListSerializer
-        serializer = ApplicationListSerializer(applications, many=True)
-        return Response(serializer.data)
-    
-    @action(detail=True, methods=['get'], url_path='results')
-    def results(self, request, pk=None):
-        """
-        Получить результаты голосования по сессии.
-        GET /api/v1/voting-sessions/{id}/results/
-        """
+        """Возвращает список заявок, еще не привязанных ни к одной сессии."""
+        applications = Application.objects.filter(voting_session__isnull=True).select_related('student', 'potok')
+        return Response(ApplicationListSerializer(applications, many=True).data)
+
+    @action(detail=True, methods=['post'], url_path='complete')
+    def complete(self, request, pk=None):
+        """Завершить сессию после сбора всех голосов и рассчитать рекомендуемые вердикты."""
+        session = self.get_object()
+
+        if session.status == VotingSession.Status.COMPLETED:
+            return Response({'detail': 'Сессия уже завершена'}, status=status.HTTP_400_BAD_REQUEST)
+
+        can_complete, errors = session.can_be_completed()
+        if not can_complete:
+            return Response({'errors': errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            session.status = VotingSession.Status.COMPLETED
+            session.save(update_fields=['status'])
+            proposed = calculate_proposed_verdicts(session)
+
+        return Response({
+            'message': 'Сессия успешно завершена. Рекомендуемые вердикты сформированы.',
+            'session_id': session.id,
+            'status': session.status,
+            'proposed_verdicts_count': len(proposed),
+            'proposed_results_url': f'/api/v1/voting-sessions/{session.id}/proposed-results/',
+        })
+
+    @action(detail=True, methods=['get'], url_path='proposed-results')
+    def proposed_results(self, request, pk=None):
+        """Предложенные вердикты для конкретной сессии."""
         session = self.get_object()
         
-        # Проверяем права
-        user = request.user
-        if user.role not in ('admin', 'commission_member') and not user.is_superuser:
-            return Response(
-                {'detail': 'У вас нет доступа к результатам голосования'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        results = []
-        applications = session.session_applications.all().select_related('student', 'potok')
-        
-        for app in applications:
-            accepted, votes_for, votes_against = session.calculate_result_for_application(app)
-            results.append({
-                'application_id': app.id,
-                'reg_number': app.reg_number,
-                'student': str(app.student),
-                'potok': str(app.potok) if app.potok else None,
-                'votes_for': votes_for,
-                'votes_against': votes_against,
-                'accepted': accepted,
-            })
-        
+        base_queryset = session.session_applications.select_related('student', 'potok')
+        filterset = ApplicationFilter(request.GET, queryset=base_queryset, request=request)
+        filtered_queryset = filterset.qs
+
+        proposed = calculate_proposed_verdicts(session)
+        data = [build_proposed_result_data(app, proposed) for app in filtered_queryset]
+
         return Response({
             'session_id': session.id,
-            'date': session.date,
             'status': session.status,
-            'total_voters': session.get_total_voters_count(),
-            'results': results,
+            'results': ProposedResultSerializer(data, many=True).data,
         })
+
+    @action(detail=True, methods=['get'], url_path='commission-results')
+    def commission_results(self, request, pk=None):
+        """Данные для финального разбора и ручного выставления вердиктов комиссией."""
+        session = self.get_object()
+        
+        base_queryset = session.session_applications.select_related('student', 'potok')
+        filterset = ApplicationFilter(request.GET, queryset=base_queryset, request=request)
+        filtered_queryset = filterset.qs
+
+        proposed = calculate_proposed_verdicts(session)
+        data = [build_commission_result_data(app, proposed) for app in filtered_queryset]
+
+        return Response({
+            'session_id': session.id,
+            'status': session.status,
+            'results': CommissionApplicationResultSerializer(data, many=True).data,
+        })
+
+    @action(detail=True, methods=['get'], url_path='applications')
+    def voting_applications(self, request, pk=None):
+        """Список заявок текущей сессии для интерфейса голосования конкретного пользователя."""
+        session = self.get_object()
+        
+        applications = get_session_applications_queryset(session)
+        filterset = ApplicationFilter(request.GET, queryset=applications, request=request)
+        filtered_applications = filterset.qs
+
+        data = [build_voting_application_data(session, app, request.user) for app in filtered_applications]
+        
+        return Response(VotingApplicationListSerializer(data, many=True).data)
 
 
 class VotingMemberViewSet(viewsets.ModelViewSet):
-    """CRUD для членов комиссии (связь сессия-пользователь)."""
     queryset = VotingMember.objects.all().select_related('voting_session', 'user')
     serializer_class = VotingMemberSerializer
     permission_classes = [IsRegistrationCompleted, IsAdminOnly]
 
 
 class VoteViewSet(viewsets.ModelViewSet):
-    """CRUD для голосов."""
+    """Управление голосами членов комиссии."""
     queryset = Vote.objects.all().select_related('session', 'application', 'user')
-    
+
     def get_permissions(self):
         if self.action == 'create':
-            permission_classes = [IsRegistrationCompleted, IsVoterOnly]
+            permission_classes = [IsRegistrationCompleted, IsCommissionMemberOrAdminOnly]
         else:
             permission_classes = [IsRegistrationCompleted, IsAdminOrCommissionMember]
         return [permission() for permission in permission_classes]
-    
+
     def get_serializer_class(self):
         if self.action == 'create':
             return VoteCreateSerializer
         return VoteSerializer
-    
+
     def perform_create(self, serializer):
-        """
-        Сохранение голоса без автоматического подсчета результатов.
-        Подсчет происходит только при завершении сессии.
-        """
-        user = self.request.user
-        serializer.save(user=user)
+        serializer.save(user=self.request.user)
+
 
 class SessionVacancyViewSet(viewsets.ModelViewSet):
-    """CRUD для вакантных мест сессии."""
     queryset = SessionVacancy.objects.all().select_related('voting_session', 'potok__profile')
     serializer_class = SessionVacancySerializer
     permission_classes = [IsRegistrationCompleted, IsAdminOnly]
