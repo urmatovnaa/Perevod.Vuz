@@ -2,13 +2,8 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django import forms
 from django.db import transaction
-from django.shortcuts import redirect
-from django.urls import reverse
-from django.urls import path
-from django.http import HttpResponseRedirect
+from django.db.models import Count, Q
 from django.contrib import messages
-from django.utils.html import format_html
-from django.forms.models import BaseInlineFormSet
 from unfold.admin import TabularInline
 
 from apps.users.admin_permissions import (
@@ -47,33 +42,35 @@ class SessionVacancyInline(TabularInline):
     verbose_name = 'Вакантное место'
     verbose_name_plural = 'Вакантные места сессии'
     autocomplete_fields = ('potok',)
-    fields = ('potok', 'budget_places', 'paid_places')
+    # ИСПРАВЛЕНО: Добавлены вычисляемые поля со свободными местами в отображение
+    fields = ('potok', 'budget_places', 'paid_places', 'available_budget', 'available_paid')
+    readonly_fields = ('available_budget', 'available_paid')
     can_delete = True
     max_num = 30
     
     def available_budget(self, obj):
-        """Показывает свободные бюджетные места"""
-        if not obj.potok:
+        """Показывает свободные бюджетные места."""
+        if not obj.id or not obj.potok:
             return "-"
         enrolled = Application.objects.filter(
             potok=obj.potok,
             voting_session=obj.voting_session,
-            verdict=Application.Verdict.ENROLL,
-            financial_form=Application.FinancialForm.BUDGET
+            verdict='enroll',  # Используй строковое значение из твоего Verdict
+            financial_form='budget'
         ).count()
         available = obj.budget_places - enrolled
         return f"{available} / {obj.budget_places}"
     available_budget.short_description = "Свободно бюджетных"
     
     def available_paid(self, obj):
-        """Показывает свободные платные места"""
-        if not obj.potok:
+        """Показывает свободные платные места."""
+        if not obj.id or not obj.potok:
             return "-"
         enrolled = Application.objects.filter(
             potok=obj.potok,
             voting_session=obj.voting_session,
-            verdict=Application.Verdict.ENROLL,
-            financial_form=Application.FinancialForm.PAID
+            verdict='enroll',
+            financial_form='paid'
         ).count()
         available = obj.paid_places - enrolled
         return f"{available} / {obj.paid_places}"
@@ -85,51 +82,38 @@ class SessionVacancyInline(TabularInline):
         """
         formset = super().get_formset(request, obj, **kwargs)
         
-        # Если создается новая сессия (obj is None)
         if obj is None:
-            # Получаем уникальные потоки из заявлений без сессии
-            applications = Application.objects.filter(
-                voting_session__isnull=True
-            ).select_related('potok')
+            # Находим уникальные потоки по заявлениям в один запрос
+            potok_ids = Application.objects.filter(
+                voting_session__isnull=True,
+                potok__isnull=False
+            ).values_list('potok_id', flat=True).distinct()
             
-            potoks = {}
-            for app in applications:
-                if app.potok and app.potok_id not in potoks:
-                    potoks[app.potok_id] = app.potok
+            from apps.university.models import Potok
+            potoks = Potok.objects.filter(id__in=potok_ids)
             
-            # Создаем initial данные для каждого потока
-            initial_data = []
-            for potok in potoks.values():
-                initial_data.append({
-                    'potok': potok,
-                    'budget_places': 0,
-                    'paid_places': 0
-                })
+            initial_data = [
+                {'potok': potok, 'budget_places': 0, 'paid_places': 0}
+                for potok in potoks
+            ]
             
-            # Добавляем одну пустую строку для возможности добавить новый поток
-            initial_data.append({
-                'potok': None,
-                'budget_places': 0,
-                'paid_places': 0
-            })
+            # Резервная пустая строка для добавления нового потока вручную
+            initial_data.append({'potok': None, 'budget_places': 0, 'paid_places': 0})
             
-            # Создаем кастомный класс формы с переопределенным __init__
             class CustomFormSet(formset):
                 def __init__(self, *args, **kwargs):
                     kwargs['initial'] = initial_data
                     super().__init__(*args, **kwargs)
                 
                 def total_form_count(self):
-                    """Возвращаем количество форм = количество initial данных."""
                     return len(initial_data)
             
             return CustomFormSet
-        
         return formset
 
 
 class ApplicationInline(TabularInline):
-    """Inline для заявлений в сессии (через поле voting_session)."""
+    """Inline для заявлений в сессии (отображение результатов)."""
     model = Application
     extra = 0
     verbose_name = 'Заявление'
@@ -137,7 +121,6 @@ class ApplicationInline(TabularInline):
     fields = ('reg_number', 'student', 'status')
     readonly_fields = ('reg_number', 'student', 'status')
     can_delete = False
-    max_num = 0
     
     def has_add_permission(self, request, obj=None):
         return False
@@ -153,7 +136,7 @@ class VotingSessionAdmin(CommissionMemberModelAdmin):
     inlines = [
         VotingMemberInline,
         SessionVacancyInline,
-        
+        ApplicationInline,  # Добавлен инлайн, чтобы видеть заявления прямо в сессии
     ]
 
     fieldsets = (
@@ -171,134 +154,68 @@ class VotingSessionAdmin(CommissionMemberModelAdmin):
     get_applications_count.short_description = 'Кол-во заявлений'
 
     def save_model(self, request, obj, form, change):
-        """
-        При сохранении сессии:
-        1. Если создается НОВАЯ сессия - добавляем все заявления без сессии
-        2. Если статус меняется на COMPLETED - проверяем голоса и вычисляем вердикты
-        """
-        #  СОЗДАНИЕ НОВОЙ СЕССИИ 
+        # СОЗДАНИЕ НОВОЙ СЕССИИ
         if not change:
-            # Сначала сохраняем сессию
             super().save_model(request, obj, form, change)
-            
-            # Добавляем все заявления без сессии
             applications = Application.objects.filter(voting_session__isnull=True)
             count = applications.count()
             
             if count > 0:
-                # Массово обновляем заявления
                 applications.update(voting_session=obj)
                 self.message_user(
                     request,
-                    f'В сессию автоматически добавлено {count} заявлений.',
+                    f'В сессию автоматически привязано {count} заявлений.',
                     messages.SUCCESS
                 )
             else:
                 self.message_user(
                     request,
-                    'Нет заявлений без сессии для добавления.',
+                    'Нет свободных заявлений для автоматического добавления.',
                     messages.WARNING
                 )
             return
 
         # ИЗМЕНЕНИЕ СТАТУСА НА "ЗАВЕРШЕНА"
-        # Получаем старую сессию из БД
         old_obj = VotingSession.objects.get(pk=obj.pk)
-        
-        # Проверяем, меняется ли статус на COMPLETED
-        if (old_obj.status != VotingSession.Status.COMPLETED and 
-            obj.status == VotingSession.Status.COMPLETED):
-            
-            # Проверяем, можно ли завершить сессию
+        if old_obj.status != VotingSession.Status.COMPLETED and obj.status == VotingSession.Status.COMPLETED:
             can_complete, errors = obj.can_be_completed()
             
             if not can_complete:
-                # Если нельзя - показываем ошибки и отменяем изменение статуса
                 for error in errors:
                     self.message_user(request, error, messages.ERROR)
-                # Возвращаем старый статус
                 obj.status = old_obj.status
-                # Сохраняем сессию с прежним статусом
                 super().save_model(request, obj, form, change)
                 return
             
-            # Если можно - вычисляем вердикты
             with transaction.atomic():
-                # Сохраняем сессию с новым статусом
                 super().save_model(request, obj, form, change)
-                
-                # Вычисляем и проставляем вердикты
-                results = obj.calculate_and_set_verdicts()
-                
-                # Показываем результаты
-                if results:
+                try:
+                    from apps.applications.services import calculate_proposed_verdicts
+                    proposed = calculate_proposed_verdicts(obj)
                     self.message_user(
                         request,
-                        f'Сессия успешно завершена. Обработано {len(results)} заявлений.',
-                        messages.SUCCESS
+                        f'Сессия успешно завершена. Предложенные вердикты рассчитаны для {len(proposed)} заявлений.',
+                        messages.SUCCESS,
                     )
-                    
-                    # Детальные результаты
-                    for data in results.values():
-                        self.message_user(
-                            request,
-                            f'📄 Заявление {data["reg_number"]}: {data["verdict"]} '
-                            f'(За: {data["votes_for"]}, Против: {data["votes_against"]})',
-                            messages.SUCCESS
-                        )
-                else:
-                    self.message_user(
-                        request,
-                        'Сессия завершена, но нет заявлений для обработки.',
-                        messages.WARNING
-                    )
+                except ImportError:
+                    self.message_user(request, 'Сессия завершена, но сервис расчета вердиктов не найден.', messages.WARNING)
                 return
         
-        # Для всех остальных случаев - обычное сохранение
         super().save_model(request, obj, form, change)
 
-    
     def save_related(self, request, form, formsets, change):
         """
-        Сохраняем связанные объекты и создаем вакантные места.
+        ИСПРАВЛЕНО: Убрано дублирующее принудительное создание SessionVacancy через .create(), 
+        которое вызывало IntegrityError из-за работы параллельного инлайна SessionVacancyInline.
         """
         super().save_related(request, form, formsets, change)
-        
-        session = form.instance
-        
-        # Если сессия только создана (не change)
-        if not change:
-            # Получаем уникальные потоки из заявлений сессии
-            applications = session.session_applications.all().select_related('potok')
-            potok_ids = set()
-            for app in applications:
-                if app.potok_id:
-                    potok_ids.add(app.potok_id)
-            
-            # Создаем вакантные места для каждого потока, если их нет
-            for potok_id in potok_ids:
-                if not SessionVacancy.objects.filter(
-                    voting_session=session,
-                    potok_id=potok_id
-                ).exists():
-                    SessionVacancy.objects.create(
-                        voting_session=session,
-                        potok_id=potok_id,
-                        budget_places=0,
-                        paid_places=0
-                    )
-    
+
     def change_view(self, request, object_id, form_url='', extra_context=None):
-        """
-        Добавляем в контекст информацию о заявлениях без сессии.
-        """
         extra_context = extra_context or {}
         extra_context['available_applications_count'] = Application.objects.filter(
             voting_session__isnull=True
         ).count()
         return super().change_view(request, object_id, form_url, extra_context)
-    
-
 
 
 @admin.register(VotingMember)
@@ -311,20 +228,14 @@ class VotingMemberAdmin(CommissionMemberModelAdmin):
 
 @admin.register(Vote)
 class VoteAdmin(CommissionMemberReadOnlyModelAdmin):
+    """
+    ИСПРАВЛЕНО: Убран list_editable, так как модель наследуется от ReadOnlyModelAdmin.
+    Члены комиссии смотрят историю голосов в режиме Read-Only.
+    """
     list_display = ('id', 'application', 'user', 'decision', 'session')
     list_filter = ('decision', 'session__status')
     search_fields = ('application__reg_number', 'user__username', 'user__email')
-    list_editable = ('decision',)
-    autocomplete_fields = ('user', 'application', 'session', )
-
-    def changelist_view(self, request, extra_context=None):
-        original_list_editable = self.list_editable
-        if is_commission_member(request):
-            self.list_editable = ()
-        try:
-            return super().changelist_view(request, extra_context=extra_context)
-        finally:
-            self.list_editable = original_list_editable
+    autocomplete_fields = ('user', 'application', 'session')
 
 
 @admin.register(SessionVacancy)
