@@ -1,10 +1,8 @@
 from django import forms
 from django.contrib import admin
 from unfold.admin import TabularInline
-from unfold.widgets import UnfoldAdminSelectMultipleWidget
 
 from apps.users.admin_permissions import CommissionMemberModelAdmin
-
 from .models import (
     EducationLevel,
     Faculty,
@@ -30,10 +28,11 @@ class EducationLevelAdmin(CommissionMemberModelAdmin):
 
 @admin.register(Specialty)
 class SpecialtyAdmin(CommissionMemberModelAdmin):
-    list_display = ('name', 'faculty', 'specialty_code')
-    list_filter = ('faculty',)
+    list_display = ('specialty_code', 'name', 'faculty', 'education_level')
+    list_filter = ('faculty', 'education_level')
     search_fields = ('name', 'specialty_code')
-    autocomplete_fields= ('faculty', )
+    autocomplete_fields = ('faculty', 'education_level')
+    list_select_related = ('faculty', 'education_level')
 
 
 @admin.register(Fgos)
@@ -45,9 +44,10 @@ class FgosAdmin(CommissionMemberModelAdmin):
 @admin.register(Profile)
 class ProfileAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'specialty', 'fgos', 'study_years', 'language_display')
-    list_filter = ('fgos',)
-    search_fields = ('name',)
-    autocomplete_fields= ('specialty', 'fgos')
+    list_filter = ('fgos', 'language', 'specialty__faculty')
+    search_fields = ('name', 'specialty__name', 'specialty__specialty_code')
+    autocomplete_fields = ('specialty', 'fgos')
+    list_select_related = ('specialty', 'fgos', 'specialty__education_level')
 
     @admin.display(description='Язык преподавания')
     def language_display(self, obj):
@@ -57,13 +57,15 @@ class ProfileAdmin(CommissionMemberModelAdmin):
 @admin.register(Potok)
 class PotokAdmin(CommissionMemberModelAdmin):
     list_display = ('name', 'profile', 'budget_places', 'paid_places', 'study_form_display')
-    list_filter = ('profile',)
-    search_fields = ('name', 'profile__name')
-    autocomplete_fields= ('profile', )
+    list_filter = ('study_form', 'profile__specialty__faculty')
+    search_fields = ('name', 'profile__name', 'profile__specialty__name')
+    autocomplete_fields = ('profile',)
+    list_select_related = ('profile', 'profile__specialty')
 
     @admin.display(description='Форма обучения')
     def study_form_display(self, obj):
         return obj.get_study_form_display()
+
 
 @admin.register(University)
 class UniversityAdmin(CommissionMemberModelAdmin):
