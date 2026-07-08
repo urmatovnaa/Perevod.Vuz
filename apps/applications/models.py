@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -197,7 +198,7 @@ class Transfer(models.Model):
     profile = models.CharField('профиль', max_length=255)
     study_form = models.CharField(
         'Форма обучения',
-        max_length=16,
+        max_length=20,
         choices=StudyForm.choices,
         default=StudyForm.FULL_TIME
     )
@@ -208,3 +209,53 @@ class Transfer(models.Model):
 
     def __str__(self) -> str:
         return f'{self.application.reg_number} → {self.university}'
+
+
+class ApplicationNote(models.Model):
+    """Примечание к заявке в рамках сессии голосования."""
+
+    class Role(models.TextChoices):
+        ADMIN = 'admin', 'Администратор'
+        COMMISSION_MEMBER = 'commission_member', 'Член комиссии'
+        VOTER = 'voter', 'Голосующий'
+
+    application = models.ForeignKey(
+        Application,
+        on_delete=models.CASCADE,
+        related_name='notes',
+        verbose_name='Заявка',
+    )
+    session = models.ForeignKey(
+        'voting.VotingSession',
+        on_delete=models.CASCADE,
+        related_name='application_notes',
+        verbose_name='Сессия голосования',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='application_notes',
+        verbose_name='Автор',
+    )
+    author_role = models.CharField(
+        max_length=20,
+        choices=Role.choices,
+        verbose_name='Роль автора',
+    )
+    text = models.TextField(verbose_name='Текст примечания')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Создано')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Обновлено')
+
+    class Meta:
+        verbose_name = 'примечание к заявке'
+        verbose_name_plural = 'примечания к заявкам'
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['session', 'application', 'author'],
+                name='unique_note_per_user_per_application',
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f'Примечание к {self.application.id} ({self.get_author_role_display()})'
